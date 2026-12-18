@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+case "${1:-}" in
+  6.2) id=62 ;;
+  7.2) id=72 ;;
+  *) echo "Usage: bash build.sh 6.2|7.2 [--check]" >&2; exit 2 ;;
+esac
+commit=250a957b886c43a34bcd17e6a03fae79dcf6e46c
+mkdir -p "$here/build"
+work="$(mktemp -d "$here/build/v$id.XXXXXXXX")"
+echo "Working directory: $work"
+git -c core.autocrlf=false clone -q --depth 1 --branch v1.0.139 https://github.com/klark231/mhrise-recomp.git "$work/src"
+cd "$work/src"
+test "$(git rev-parse HEAD)" = "$commit" || { echo 'Unexpected upstream revision' >&2; exit 1; }
+git apply "$here/01-touch-and-metrics.patch"
+if [[ "$id" == 72 ]]; then git apply "$here/02-vulkan.patch"; fi
+mkdir -p "$work/test"
+javac --release 11 -encoding UTF-8 -d "$work/test" android/java/io/github/iamwilmar/mhriseport/Metrics.java "$here/CheckMetrics.java"
+java -ea -cp "$work/test" io.github.iamwilmar.mhriseport.CheckMetrics
+if [[ "${2:-}" == --check ]]; then exit 0; fi
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}"
+bash tools/setup.sh
+bash tools/shaders.sh
+bash tools/build_ffmpeg.sh
+export PACKAGE="io.github.iamwilmar.mhriseport.touch.r139.ab$id"
+export LABEL="MH 139 V$1"
+export APK_OUT="$work/MH-Rise-Touch-139-v$1.apk"
+VERSION=1.0.139 RELEASE=1 LUA_LAB=1 bash tools/build_apk.sh
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK_OUT"
+echo "$APK_OUT"
