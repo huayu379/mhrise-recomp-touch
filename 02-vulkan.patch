@@ -1,0 +1,118 @@
+diff --git a/runtime/src/nnsdk/nvn/executor.cpp b/runtime/src/nnsdk/nvn/executor.cpp
+index eabc135..c691b66 100644
+--- a/runtime/src/nnsdk/nvn/executor.cpp
++++ b/runtime/src/nnsdk/nvn/executor.cpp
+@@ -1705,6 +1705,16 @@ private:
+     }
+     // The vertex layout last set with vkCmdSetVertexInputEXT (valid with dynamic_valid_)
+     uint64_t bound_vertex_input_ = 0;  // el puesto en cmd_ (válido si dynamic_valid_)
++    VkBuffer index_buffer_ = VK_NULL_HANDLE;
++    VkDeviceSize index_offset_ = 0;
++    VkIndexType index_type_ = VK_INDEX_TYPE_UINT16;
++    void bind_index(VkBuffer buffer, VkDeviceSize offset, VkIndexType type) {
++        if (buffer == index_buffer_ && offset == index_offset_ && type == index_type_) return;
++        vkCmdBindIndexBuffer(cmd_, buffer, offset, type);
++        index_buffer_ = buffer;
++        index_offset_ = offset;
++        index_type_ = type;
++    }
+     VkBuffer bound_vb_buf_[16] = {};  // vertex buffers enlazados en cmd_
+     VkDeviceSize bound_vb_off_[16] = {};
+     bool dynamic_valid_ = false;
+@@ -3057,6 +3067,7 @@ void Executor::begin() {
+     bound_set1_layout_ = bound_set0_layout_ = VK_NULL_HANDLE;
+     bound_set0_ = VK_NULL_HANDLE;
+     dynamic_valid_ = false;
++    index_buffer_ = VK_NULL_HANDLE;
+     memset(bound_vb_buf_, 0, sizeof bound_vb_buf_);
+     descriptor_epoch_++;
+     staging_ = &f.staging;
+@@ -9880,29 +9891,26 @@ void Executor::draw_unmoved(const cmd::Draw& in) {
+     }
+     const auto bind_t0 = prof_now();
+     // Con otro layout que el del set 0 anterior, el set 1 enlazado puede quedar invalidado: se vuelve a enlazar.
+-    if (l.pipeline != bound_set0_layout_) bound_set1_ = VK_NULL_HANDLE;
+-    // The same set, layout and offsets as the draw before (its buffers from the memo, or the same staging copies): bound
+-    // already. The only other graphics binds in the command buffer are sets 1 and 2 with this same layout, which leave
+-    // set 0 as it is. <data>/no_set0_skip (live): bound every draw as before
+-    if (set == bound_set0_ && l.pipeline == bound_set0_layout_ && dynamic_offsets == bound_set0_offsets_ &&
+-        !NVN_FLAG("no_set0_skip")) {
+-        if (prof_timing_) fine_.set0_skipped++;
+-    } else {
+-        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, l.pipeline, 0, 1, &set,
+-                                static_cast<uint32_t>(dynamic_offsets.size()), dynamic_offsets.data());
++    static_assert(nvnshader::kBindlessSet == 1);
++    const bool same_layout = l.pipeline == bound_set0_layout_;
++    if (!same_layout) bound_set1_ = VK_NULL_HANDLE;
++    const bool need0 = !same_layout || set != bound_set0_ || dynamic_offsets != bound_set0_offsets_ ||
++                       NVN_FLAG("no_set0_skip");
++    const bool need1 = bindless && (!skip_set1_ || bindless != bound_set1_ || l.pipeline != bound_set1_layout_);
++    const VkDescriptorSet pair[2] = {set, bindless};
++    if (need0 || need1)
++        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, l.pipeline, need0 ? 0 : 1,
++                                unsigned(need0) + unsigned(need1), pair + (need0 ? 0 : 1),
++                                need0 ? static_cast<uint32_t>(dynamic_offsets.size()) : 0, need0 ? dynamic_offsets.data() : nullptr);
++    if (need0) {
+         bound_set0_ = set;
+         bound_set0_offsets_.assign(dynamic_offsets.begin(), dynamic_offsets.end());
+-    }
++    } else if (prof_timing_) fine_.set0_skipped++;
+     bound_set0_layout_ = l.pipeline;
+-    if (bindless) {  // tras el set 0: enlazar el 0 con otro layout invalida el 1
+-        if (skip_set1_ && bindless == bound_set1_ && l.pipeline == bound_set1_layout_) {
+-            if (prof_timing_) fine_.set1_skipped++;
+-        } else {
+-            vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, l.pipeline, nvnshader::kBindlessSet, 1, &bindless, 0, nullptr);
+-            bound_set1_ = bindless;
+-            bound_set1_layout_ = l.pipeline;
+-        }
+-    }
++    if (need1) {
++        bound_set1_ = bindless;
++        bound_set1_layout_ = l.pipeline;
++    } else if (bindless && prof_timing_) fine_.set1_skipped++;
+     if (prof_timing_) fine_.set_bind_ns += ns_since(bind_t0);
+     // The draw count check: the count's word, bound from an aligned offset (the rest goes in the push constants)
+     uint32_t check_word = 0;
+@@ -10169,18 +10177,18 @@ void Executor::draw_unmoved(const cmd::Draw& in) {
+             uint32_t tri[6] = {v[0], v[1], v[2], v[0], v[2], v[3]};
+             memcpy(out + q * 6, tri, sizeof tri);
+         }
+-        vkCmdBindIndexBuffer(cmd_, al.buffer, al.offset, VK_INDEX_TYPE_UINT32);
++        bind_index(al.buffer, al.offset, VK_INDEX_TYPE_UINT32);
+         vkCmdDrawIndexed(cmd_, quads * 6, std::max(d.instances, 1), 0, indices ? vertex_offset : 0, d.base_instance);
+     } else if (gpu_args || gpu_index) {
+         const VkIndexType type = d.index_type == 2 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
+         if (gpu_index)
+-            vkCmdBindIndexBuffer(cmd_, gpu_index, gpu_index_offset, type);
++            bind_index(gpu_index, gpu_index_offset, type);
+         else if (mirror_index)
+-            vkCmdBindIndexBuffer(cmd_, mirror_index, mirror_index_offset, type);
++            bind_index(mirror_index, mirror_index_offset, type);
+         else if (cached_indices)
+-            vkCmdBindIndexBuffer(cmd_, cached_indices->buffer, cached_indices->offset, type);
++            bind_index(cached_indices->buffer, cached_indices->offset, type);
+         else if (host_index)
+-            vkCmdBindIndexBuffer(cmd_, host_index, host_index_offset, type);
++            bind_index(host_index, host_index_offset, type);
+         const uint32_t stride = static_cast<uint32_t>(d.stride);
+         if (multi && count_buf && indices)
+             vk()->draw_indexed_indirect_count(cmd_, gpu_args, gpu_args_offset, count_buf, count_offset,
+@@ -10212,7 +10220,7 @@ void Executor::draw_unmoved(const cmd::Draw& in) {
+         else
+             vkCmdDrawIndexed(cmd_, static_cast<uint32_t>(d.count), std::max(d.instances, 1), 0, vertex_offset, d.base_instance);
+     } else if (cached_indices) {
+-        vkCmdBindIndexBuffer(cmd_, cached_indices->buffer, cached_indices->offset,
++        bind_index(cached_indices->buffer, cached_indices->offset,
+                              d.index_type == 2 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+         vkCmdDrawIndexed(cmd_, static_cast<uint32_t>(d.count), std::max(d.instances, 1), 0, vertex_offset, d.base_instance);
+     } else if (indices) {
+@@ -10224,7 +10232,7 @@ void Executor::draw_unmoved(const cmd::Draw& in) {
+             for (int k = 0; k < d.count; k++) reinterpret_cast<uint16_t*>(al.data)[k] = indices[k];
+         else
+             memcpy(al.data, indices, VkDeviceSize{isize} * d.count);
+-        vkCmdBindIndexBuffer(cmd_, al.buffer, al.offset, d.index_type == 2 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
++        bind_index(al.buffer, al.offset, d.index_type == 2 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+         vkCmdDrawIndexed(cmd_, static_cast<uint32_t>(d.count), std::max(d.instances, 1), 0, vertex_offset, d.base_instance);
+     } else {
+         vkCmdDraw(cmd_, static_cast<uint32_t>(d.count), std::max(d.instances, 1), static_cast<uint32_t>(d.first) - first_vertex,
