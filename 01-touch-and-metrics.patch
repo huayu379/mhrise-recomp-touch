@@ -1,0 +1,957 @@
+diff --git a/android/java/io/github/iamwilmar/mhriseport/Controls.java b/android/java/io/github/iamwilmar/mhriseport/Controls.java
+index bd0295e..8caf7db 100644
+--- a/android/java/io/github/iamwilmar/mhriseport/Controls.java
++++ b/android/java/io/github/iamwilmar/mhriseport/Controls.java
+@@ -99,6 +99,9 @@ final class Controls {
+     int size = 100;             // %
+     int vibration = 2;          // 0 apagada, 1 suave, 2 media, 3 fuerte
+     boolean slide = true;       // un dedo que pasa de un botón a otro suelta el primero y pulsa el segundo
++    int wireLead = 70;
++    int sprintDistance = 170, cancelRadius = 24;
++    boolean runLock = true;
+     int touchDeadzone = 8;      // % del radio del stick táctil
+     boolean stickPress = true;  // un toque corto en un stick es L3 / R3
+     boolean cameraSwipe = true; // dragging on the game (away from the controls) turns the camera
+@@ -197,6 +200,10 @@ final class Controls {
+         size = prefs.getInt("tamano", size);
+         vibration = prefs.getInt("vibracion", vibration);
+         slide = prefs.getBoolean("deslizar", slide);
++        wireLead = clampInt(prefs.getInt("wireLead",70),0,180);
++        sprintDistance = clampInt(prefs.getInt("sprintDistance",170),110,240);
++        cancelRadius = clampInt(prefs.getInt("cancelRadius",24),15,40);
++        runLock = prefs.getBoolean("runLock",true);
+         touchDeadzone = prefs.getInt("zona_tactil", touchDeadzone);
+         stickPress = prefs.getBoolean("toque_stick", stickPress);
+         cameraSwipe = prefs.getBoolean("camera_swipe", cameraSwipe);
+@@ -282,6 +289,8 @@ final class Controls {
+         }
+         SharedPreferences.Editor e = prefs.edit();
+         e.putBoolean("tactil", touchOn).putInt("opacidad", opacity).putInt("tamano", size).putInt("vibracion", vibration)
++                .putInt("wireLead",wireLead)
++                .putInt("sprintDistance",sprintDistance).putInt("cancelRadius",cancelRadius).putBoolean("runLock",runLock)
+                 .putBoolean("deslizar", slide).putInt("zona_tactil", touchDeadzone).putBoolean("toque_stick", stickPress)
+                 .putInt("zona_mando", padDeadzone).putInt("gatillo", trigger).putInt("stick_derecho", rightAxes)
+                 .putBoolean("camera_swipe", cameraSwipe).putInt("swipe_speed", swipeSpeed).putBoolean("grid", grid)
+@@ -329,6 +338,8 @@ final class Controls {
+     org.json.JSONObject toJson() throws org.json.JSONException {
+         org.json.JSONObject o = new org.json.JSONObject();
+         o.put("format", "mhrise-touch-layout").put("version", 1);
++        o.put("wireLead",wireLead);
++        o.put("sprintDistance",sprintDistance).put("cancelRadius",cancelRadius).put("runLock",runLock);
+         o.put("opacity", opacity).put("size", size).put("slide", slide).put("stickPress", stickPress)
+                 .put("cameraSwipe", cameraSwipe).put("swipeSpeed", swipeSpeed).put("touchDeadzone", touchDeadzone);
+         org.json.JSONObject controls = new org.json.JSONObject();
+@@ -364,6 +375,10 @@ final class Controls {
+         stickPress = o.optBoolean("stickPress", stickPress);
+         cameraSwipe = o.optBoolean("cameraSwipe", cameraSwipe);
+         swipeSpeed = clampInt(o.optInt("swipeSpeed", swipeSpeed), 25, 500);
++        wireLead = clampInt(o.optInt("wireLead",wireLead),0,180);
++        sprintDistance = clampInt(o.optInt("sprintDistance",sprintDistance),110,240);
++        cancelRadius = clampInt(o.optInt("cancelRadius",cancelRadius),15,40);
++        runLock = o.optBoolean("runLock",runLock);
+         touchDeadzone = clampInt(o.optInt("touchDeadzone", touchDeadzone), 0, 50);
+         org.json.JSONObject controls = o.getJSONObject("controls");
+         for (Ctl c : Ctl.values()) {
+diff --git a/android/java/io/github/iamwilmar/mhriseport/GameActivity.java b/android/java/io/github/iamwilmar/mhriseport/GameActivity.java
+index 2ee62c0..c589bd6 100644
+--- a/android/java/io/github/iamwilmar/mhriseport/GameActivity.java
++++ b/android/java/io/github/iamwilmar/mhriseport/GameActivity.java
+@@ -372,12 +372,17 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host
+         }
+     }
+ 
++    private PerfLog perf;
++    void restartPerf(){ if(perf!=null && resumed)perf.begin(5000); }
++
+     @Override
+     protected void onResume() {
+         super.onResume();
+         if (lanDiagnostics != null) lanDiagnostics.activity("resumed");
+         resumed = true;
+         RuntimeLifecycle.update(true, false);
++        if(perf==null)perf=new PerfLog(this);
++        perf.begin(0);
+         if (modUi != null) modUi.onResume();
+         applyTurbo(true);
+     }
+@@ -386,6 +391,7 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host
+     protected void onPause() {
+         if (lanDiagnostics != null) lanDiagnostics.activity("paused");
+         if (modUi != null) modUi.onPause();
++        if(perf!=null)perf.pause();
+         applyTurbo(false);
+         if (pad != null) pad.releaseAll();  // (un dedo que se queda en un botón al irse la app no lo deja pulsado)
+         if (rumbler != null) rumbler.stop();  // (a controller left buzzing in the background)
+@@ -461,6 +467,7 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host
+ 
+     @Override
+     protected void onDestroy() {
++        if(perf!=null)perf.close();
+         if (lanDiagnostics != null) lanDiagnostics.close();
+         // NativeActivity will tear down the runtime. Let parked threads finish cleanup with audio paused.
+         RuntimeLifecycle.update(false, true);
+diff --git a/android/java/io/github/iamwilmar/mhriseport/Metrics.java b/android/java/io/github/iamwilmar/mhriseport/Metrics.java
+new file mode 100644
+index 0000000..55ee76a
+--- /dev/null
++++ b/android/java/io/github/iamwilmar/mhriseport/Metrics.java
+@@ -0,0 +1,57 @@
++package io.github.iamwilmar.mhriseport;
++
++import java.util.Locale;
++import java.util.ArrayDeque;
++
++final class Metrics {
++    static final String HEADER="version,elapsed_s,window_s,frames,fps,frame_ms,cpu_pct,gpu_busy_pct,gpu_est_pct,gpu_ms,gpu_samples,heat_pct,ram_mb,battery_c,voltage_mv,current_ua,discharge_w,plugged,avg_fps,low1_fps,last600_fps,first_below40_30s_s,frame_overflow,soc_c";
++    long start,prev,prevFrame,cpuStart,frames,intervals,slowStart=-1,first=-1;
++    final long[] bins=new long[100001];
++    final ArrayDeque<long[]> tail=new ArrayDeque<>();
++    long tailFrames,tailNs;
++    boolean overflow;
++    static String fmt(double x){return Double.isFinite(x)?String.format(Locale.US,"%.3f",x):"";}
++    static String valid(long v){return v<0?"":Long.toString(v);}
++    void resetTime(long now,long cpu){prev=now;cpuStart=cpu;}
++    double low(){
++        if(intervals<100||overflow)return Double.NaN;
++        long rank=(intervals+99)/100;
++        // Histogram in tenths of a millisecond. Walk from small to large.
++        long left=intervals-rank+1;
++        for(int i=1;i<bins.length;i++) if((left-=bins[i])<=0)return 10000.0/i;
++        return Double.NaN;
++    }
++    String row(String ver,long[] a,long cpu,int cores,String battery){
++        long now=a[0],dt=now-prev,dcpu=cpu-cpuStart;
++        resetTime(now,cpu);
++        if(dt<=0 || (start==0 && a[1]==0))return null;
++        if(start==0)start=now-dt;
++        long elapsed=now-start;
++        double fps=a[1]*1e9/dt;
++        if(fps<40){
++            if(slowStart<0)slowStart=elapsed-dt;
++            if(first<0 && elapsed-slowStart>=30000000000L)first=slowStart;
++        }else slowStart=-1;
++        frames+=a[1];
++        if(a[1]!=a.length-7)overflow=true;
++        for(int i=7;i<a.length;i++){
++            if(prevFrame>0 && a[i]>prevFrame){
++                long gap=a[i]-prevFrame;
++                if(gap>10000000000L)overflow=true;
++                int b=(int)Math.min(100000,Math.max(1,(gap+50000)/100000));
++                bins[b]++;intervals++;
++            }
++            prevFrame=a[i];
++        }
++        tail.addLast(new long[]{dt,a[1]});tailFrames+=a[1];tailNs+=dt;
++        while(tailNs-tail.getFirst()[0]>=600000000000L){
++            long[] old=tail.removeFirst();tailFrames-=old[1];tailNs-=old[0];
++        }
++        double gpu=a[3]>0?a[2]/1e6/a[3]:Double.NaN;
++        double est=a[3]>=3 && a[3]*2>=a[1]?Math.min(100,gpu*fps/10):Double.NaN;
++        return String.join(",",ver,fmt(elapsed/1e9),fmt(dt/1e9),valid(a[1]),fmt(fps),
++            a[1]==0?"":fmt(dt/1e6/a[1]),fmt(Math.min(100,dcpu*1e8/dt/cores)),valid(a[4]),fmt(est),fmt(gpu),valid(a[3]),
++            a[6]<0?"":fmt(a[6]/10.),valid(a[5]),battery,fmt(frames*1e9/elapsed),fmt(low()),
++            fmt(tailFrames*1e9/tailNs),first<0?"":fmt(first/1e9),overflow?"1":"0");
++    }
++}
+diff --git a/android/java/io/github/iamwilmar/mhriseport/PerfLog.java b/android/java/io/github/iamwilmar/mhriseport/PerfLog.java
+new file mode 100644
+index 0000000..7693932
+--- /dev/null
++++ b/android/java/io/github/iamwilmar/mhriseport/PerfLog.java
+@@ -0,0 +1,90 @@
++package io.github.iamwilmar.mhriseport;
++
++import android.content.*;
++import android.os.*;
++import android.widget.Toast;
++import java.io.*;
++import java.nio.charset.StandardCharsets;
++import java.text.SimpleDateFormat;
++import java.util.*;
++
++final class PerfLog {
++    private static native long[] drain();
++    private static native int chip();
++    private final GameActivity game;
++    private final HandlerThread thread=new HandlerThread("Rise CSV", android.os.Process.THREAD_PRIORITY_BACKGROUND);
++    private final Handler worker;
++    private volatile int generation;
++    PerfLog(GameActivity activity){
++        game=activity; thread.start();worker=new Handler(thread.getLooper());
++    }
++    void pause(){generation++;worker.removeCallbacksAndMessages(null);}
++    void close(){pause();thread.quitSafely();}
++    void notice(String text){
++        game.runOnUiThread(()->{if(!game.isFinishing())Toast.makeText(game,text,Toast.LENGTH_LONG).show();});
++    }
++    void begin(int delay){
++        pause();
++        final int id=generation;
++        if(delay>0)notice("5 秒后开始新记录，请返回游戏 / New log in 5 s");
++        worker.postDelayed(new Runnable(){
++            final Metrics stats=new Metrics();
++            File file;
++            String ver;
++            long next;
++            boolean warmed;
++            @Override public void run(){
++                if(id!=generation)return;
++                try{
++                    long[] data=drain();
++                    long cpu=android.os.Process.getElapsedCpuTime();
++                    if(next==0)next=SystemClock.uptimeMillis();
++                    if(!warmed){
++                        warmed=delay>0 || (data[1]>0 && stats.prev>0);
++                        stats.resetTime(data[0],cpu);
++                    }else{
++                        if(file==null){
++                            File root=SettingsMenu.gameFolder(game);
++                            if(root==null)throw new IOException("data folder");
++                            File dir=new File(root,"PerformanceLogs");
++                            if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("mkdir");
++                            ver=game.getPackageName().endsWith("ab62")?"139-V6.2":"139-V7.2";
++                            String stamp=new SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(new Date());
++                            file=new File(dir,ver+"_"+stamp+".csv");
++                            if(!file.createNewFile())throw new IOException("create");
++                            append(file,Metrics.HEADER);
++                            notice("记录中 / REC   PerformanceLogs/"+file.getName());
++                        }
++                        String line=stats.row(ver,data,cpu,Runtime.getRuntime().availableProcessors(),battery());
++                        int temp=chip();
++                        if(line!=null)append(file,line+","+(temp==Integer.MIN_VALUE?"":Integer.toString(temp)));
++                    }
++                    next+=1000;
++                    if(next<=SystemClock.uptimeMillis())next=SystemClock.uptimeMillis()+1000;
++                    if(id==generation)worker.postAtTime(this,next);
++                }catch(Exception|LinkageError ex){
++                    android.util.Log.e("RisePerf","CSV",ex);
++                    if(id==generation)notice("性能记录失败 / Log failed: "+ex.getClass().getSimpleName());
++                }
++            }
++        },delay);
++    }
++    private static void append(File f,String line)throws IOException{
++        try(FileOutputStream out=new FileOutputStream(f,true)){
++            out.write((line+"\r\n").getBytes(StandardCharsets.UTF_8));
++        }
++    }
++    private String battery(){
++        try{
++            Intent i=game.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
++            if(i==null)return ",,,,";
++            int t=i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
++            int v=i.getIntExtra(BatteryManager.EXTRA_VOLTAGE,-1);
++            int plug=i.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1);
++            int ua=game.getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
++            boolean ok=ua!=Integer.MIN_VALUE && ua!=0;
++            return String.join(",",t==Integer.MIN_VALUE?"":Metrics.fmt(t/10.),v>0?Integer.toString(v):"",
++                ok?Integer.toString(ua):"",ok&&plug==0&&ua<0&&v>0?Metrics.fmt(-(double)ua*v/1e9):"",Metrics.valid(plug));
++        }catch(RuntimeException ex){return ",,,,";}
++    }
++}
+diff --git a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java b/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java
+index e9075ee..98457a8 100644
+--- a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java
++++ b/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java
+@@ -396,6 +396,9 @@ final class SettingsMenu {
+                 }, v -> ini.set("hud_opacity", String.valueOf(opacities[v])));
+ 
+         header(tr("Performance overlay", "性能监视"));
++        action(tr("Restart CSV in 5 seconds", "5 秒后重新记录"),
++                tr("Auto-records to PerformanceLogs in the game data folder. Starts a new file and keeps the old one.",
++                   "进入游戏后自动记录到数据目录的 PerformanceLogs。点击后请退出菜单，旧文件会保留。"), activity::restartPerf);
+         note(tr("More lines under the FPS counter, each on its own. With any of them on, the counter becomes a small box "
+                 + "that also shows how many of the fps are real when frame generation is on. All apply at once.", "在帧率下方显示所选指标。启用帧生成时也会显示实际渲染帧率。立即生效。"));
+         flag(tr("Frame time", "帧时间"), tr("How long the game's frames take (ms), and the 1 % low: the fps of its slowest frames, "
+@@ -1382,6 +1385,20 @@ final class SettingsMenu {
+         number(tr("Swipe speed", "滑动速度"), tr("How far the camera turns for the same drag: at 100 %, about 90° for a drag of the screen's height (as gu-native).",
+                 "相同拖动距离对应的镜头转动幅度：100% 时，拖动一个屏幕高度约转 90°（与 gu-native 相同）。"), 25, 500, 25, " %", () -> cfg.swipeSpeed,
+                 v -> cfg.swipeSpeed = v);
++        number(tr("Wirebug ZL lead", "翔虫组合键 ZL 提前量"),
++                tr("Press ZL before A, X or B. Zero restores simultaneous input.",
++                   "先按 ZL，经过设定时间再按 A、X 或 B。误出普通动作时调高，设为 0 恢复原版同时按下。"),
++                0,180,10," ms", () -> cfg.wireLead,v -> cfg.wireLead=v);
++        number(tr("Sprint distance", "奔跑触发距离"),
++                tr("Upward travel as a percentage of the left stick radius.", "按左摇杆半径计算。从落指点向上推到 R 开始跑。"),
++                110,240,10," %", () -> cfg.sprintDistance,v -> cfg.sprintDistance=v);
++        toggle(tr("Sprint lock","锁定奔跑"),
++                tr("Push past R to LOCK and lift. Touch the stick to stop.", "推到 R 后再上推半个摇杆半径，到 LOCK 松手持续向前跑。再碰摇杆解除。"),
++                () -> cfg.runLock ? 1 : 0,v -> cfg.runLock=v!=0);
++        number(tr("Item cancel radius","道具轮盘取消半径"),
++                tr("From L, as a percentage of screen height. Leave the ring to cancel. Use Type 1.",
++                   "以 L 为圆心，按屏幕高度计算。越界立即取消，圈内松手确认。请使用快捷轮盘类型 1。"),
++                15,40,1," %", () -> cfg.cancelRadius,v -> cfg.cancelRadius=v);
+         number(tr("Stick dead zone", "摇杆死区"),
+                 tr("How far a touch stick moves from its centre before it counts.", "虚拟摇杆离开中心多远后开始响应。"), 0, 30, 1, " %",
+                 () -> cfg.touchDeadzone, v -> cfg.touchDeadzone = v);
+diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
+index 3ba946c..2ce8f3e 100644
+--- a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
++++ b/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
+@@ -346,6 +346,29 @@ final class TouchPad extends View {
+                     break;
+                 }
+                 f.ctl = hit(f.x, f.y);
++                if (!editing) {
++                    if (f.ctl == null && active(Ctl.LSTICK)
++                            && Math.abs(f.x-cx(Ctl.LSTICK)) < radius(Ctl.LSTICK)*2.05f
++                            && Math.abs(f.y-cy(Ctl.LSTICK)) < radius(Ctl.LSTICK)*1.65f)
++                        f.ctl = Ctl.LSTICK;
++                    if (f.ctl == Ctl.LSTICK) {
++                        if (leftOwner != null) { f.id = -1; break; }
++                        unlocking = locked;
++                        locked = false;
++                        leftOwner = f;
++                        invalidate();
++                    } else if (f.ctl == Ctl.L && !cfg.hold[Ctl.L.ordinal()]) {
++                        if (wheel != null) { f.id = -1; break; }
++                        stopWheel();
++                        removeCallbacks(cameraStop);
++                        wheel = f;
++                        cancelled = false;
++                        sector = -1;
++                        invalidate();
++                        wheelOpen = true;
++                        postDelayed(openWheel, 65);
++                    }
++                }
+                 if (editing) {
+                     selected = f.ctl;
+                     if (f.ctl != null) {
+@@ -385,6 +408,8 @@ final class TouchPad extends View {
+                             p[0] = clamp(px / getWidth(), 0.02f, 0.98f);
+                             p[1] = clamp(py / getHeight(), 0.03f, 0.97f);
+                         }
++                    } else if (f == wheel) {
++                        trackWheel(e,i,f);
+                     } else if (f.camera) {
+                         swipe(f, e.getEventTime());
+                     } else if (f.ctl == null && cfg.cameraSwipe && f.moved) {
+@@ -406,6 +431,11 @@ final class TouchPad extends View {
+             case MotionEvent.ACTION_POINTER_UP:
+             case MotionEvent.ACTION_CANCEL: {
+                 boolean all = action == MotionEvent.ACTION_CANCEL;
++                if (all) {
++                    clearWire();
++                    if (wheelOpen || wheel != null) stopWheel();
++                    if (locked) { locked = false; lx = ly = 0; invalidate(); }
++                }
+                 if (editing) host.layoutChanged();
+                 for (int i = 0; i < e.getPointerCount(); i++) {
+                     if (!all && i != index) continue;
+@@ -419,6 +449,18 @@ final class TouchPad extends View {
+                         host.touchPoint(all ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, e.getX(i), e.getY(i), timeNs,
+                                 getWidth(), getHeight());
+                     } else if (!editing && f.ctl != null) {
++                        if (f == wheel) {
++                            trackWheel(e,i,f);
++                            invalidate();
++                            wheel = null;
++                            if (selecting) {
++                                if (ready) queueCenter();
++                            } else stopWheel();
++                        }
++                        if (!all && f == leftOwner) {
++                            f.x=e.getX(i); f.y=e.getY(i);
++                            stickTo(f);
++                        }
+                         release(f, !all);
+                     }
+                     if (f.camera) {
+@@ -464,6 +506,112 @@ final class TouchPad extends View {
+         postDelayed(cameraStop, 70);
+     }
+ 
++    private Finger leftOwner, wheel;
++    private boolean sprint, selecting, wheelOpen, ready;
++    private float wx, wy;
++    private boolean locked, armed, unlocking, cancelled;
++    private int sector = -1;
++    private boolean committing() { return wheelOpen && wheel == null && selecting && ready; }
++    private float ringRadius() { return getHeight()*cfg.cancelRadius/100f; }
++    private final Runnable openWheel = () -> {
++        ready = true;
++
++        update();
++        if (wheel == null && selecting) queueCenter();
++    };
++    private void queueCenter() {
++        postDelayed(centerWheel, 80);
++    }
++    private final Runnable closeWheel = () -> { stopWheel(); update(); };
++    private final Runnable centerWheel = () -> {
++        selecting = false;
++        update();
++        postDelayed(closeWheel, 95);
++    };
++
++    private void stopWheel() {
++        removeCallbacks(openWheel);
++        removeCallbacks(centerWheel);
++        removeCallbacks(closeWheel);
++        wheel = null;
++        wheelOpen = ready = selecting = false;
++        sector = -1;
++        invalidate();
++        wx = wy = rx = ry = 0;
++    }
++
++    private void trackWheel(MotionEvent e,int i,Finger f) {
++        for (int h=0; h<e.getHistorySize() && !cancelled; h++)
++            aim(e.getHistoricalX(i,h), e.getHistoricalY(i,h),f);
++        aim(e.getX(i),e.getY(i),f);
++    }
++
++    // Only the preview changes before lift. A live tilt followed by neutral uses a Type 1 item.
++    private void aim(float px,float py,Finger f) {
++        if (cancelled) return;
++        if (Math.hypot(px-cx(Ctl.L),py-cy(Ctl.L)) > ringRadius()) {
++            cancelled = true;
++            f.mask = 0;
++            removeCallbacks(openWheel);
++            selecting = ready = false;
++            sector = -1;
++            wx = wy = 0;
++            invalidate();
++            return;
++        }
++        float dx=px-f.x0, dy=py-f.y0;
++        float d=(float)Math.hypot(dx,dy);
++        if (d < getHeight() * (selecting ? .042f : .066f)) return;
++        double step=Math.PI/4, angle=Math.atan2(dy,dx);
++        int next=(int)Math.round(angle/step) & 7;
++        if (next == sector || (selecting && (wx*dx+wy*dy)/d > Math.cos(step*.57))) return;
++        sector=next;
++        selecting=true;
++        wx=(float)Math.cos(step*sector);
++        wy=(float)Math.sin(step*sector);
++        host.tick();
++        invalidate();
++    }
++
++    // The sequence outlives short taps. Never keep a released pointer as its owner.
++    private Finger wireOwner;
++    private long wireMask, wireChord;
++    private boolean wireCanRelease;
++    private final Runnable wireEnd = () -> { clearWire(); update(); };
++    private void finishWire() {
++        wireMask = Controls.ZL;
++        postDelayed(wireEnd, 45);
++    }
++    private final Runnable wireMinimum = () -> {
++        wireCanRelease = true;
++        if (wireOwner == null) { finishWire(); update(); }
++    };
++    private final Runnable wireAction = () -> {
++        wireMask = wireChord;
++        postDelayed(wireMinimum, 100);
++        update();
++    };
++    private void clearWire() {
++        removeCallbacks(wireAction);
++        removeCallbacks(wireMinimum);
++        removeCallbacks(wireEnd);
++        wireOwner = null;
++        wireCanRelease = false;
++        wireMask = wireChord = 0;
++    }
++    private void beginWire(Finger f) {
++        clearWire();
++        wireOwner = f;
++        wireChord = f.mask;
++        f.mask = 0;
++        wireMask = Controls.ZL;
++        postDelayed(wireAction, cfg.wireLead);
++    }
++    private boolean wireCombo(long mask) {
++        return mask == (Controls.ZL | Controls.A) || mask == (Controls.ZL | Controls.X)
++                || mask == (Controls.ZL | Controls.B);
++    }
++
+     private void press(Finger f, boolean first) {
+         Ctl c = f.ctl;
+         if (c == Ctl.LSTICK || c == Ctl.RSTICK) {
+@@ -487,6 +635,7 @@ final class TouchPad extends View {
+             return;
+         }
+         f.mask = cfg.buttons(c);
++        if (first && c.combo() && cfg.wireLead > 0 && wireCombo(f.mask)) beginWire(f);
+         if (first || f.mask != 0) host.tick();
+     }
+ 
+@@ -506,6 +655,7 @@ final class TouchPad extends View {
+         if (!cfg.slide) return;
+         Ctl under = hit(f.x, f.y);
+         if (under != null && under != c && isButton(under)) {  // (al pasar a otro botón: suelta este y pulsa aquel)
++            if (f == wireOwner) clearWire();
+             f.ctl = under;
+             f.dirs = 0;
+             press(f, true);
+@@ -513,13 +663,18 @@ final class TouchPad extends View {
+     }
+ 
+     private void release(Finger f, boolean lifted) {
++        if (f == wireOwner) {
++            wireOwner = null;
++            if (!lifted) clearWire();
++            else if (wireCanRelease) finishWire();
++        }
+         Ctl c = f.ctl;
+         if (c == Ctl.MENU && lifted && !f.moved) host.openMenu();
+         if (c == Ctl.MOD && lifted && !f.moved) {
+             host.tick();
+             host.toggleModUi();
+         }
+-        if ((c == Ctl.LSTICK || c == Ctl.RSTICK) && lifted && cfg.stickPress) {
++        if ((c == Ctl.LSTICK || c == Ctl.RSTICK) && lifted && cfg.stickPress && !(c == Ctl.LSTICK && (unlocking || f.moved))) {
+             // un toque corto sin mover el stick: L3 / R3
+             long held = SystemClock.uptimeMillis() - f.down;
+             if (held < 250 && Math.hypot(f.x - f.x0, f.y - f.y0) < radius(c) * 0.18f) {
+@@ -532,7 +687,15 @@ final class TouchPad extends View {
+                 }, 90);
+             }
+         }
+-        if (c == Ctl.LSTICK) lx = ly = 0;
++        if (c == Ctl.LSTICK) {
++            locked = lifted && armed;
++            lx = 0;
++            ly = locked ? -1 : 0;
++            armed = unlocking = false;
++            leftOwner = null;
++            sprint = false;
++            invalidate();
++        }
+         if (c == Ctl.RSTICK) rx = ry = 0;
+         f.mask = 0;
+         f.dirs = 0;
+@@ -542,7 +705,21 @@ final class TouchPad extends View {
+     private void stickTo(Finger f) {
+         Ctl c = f.ctl;
+         float r = radius(c) * 0.8f;
+-        float x = (f.x - cx(c)) / r, y = (f.y - cy(c)) / r;
++        float x = (f.x - (f == leftOwner ? f.x0 : cx(c))) / r;
++        float y = (f.y - (f == leftOwner ? f.y0 : cy(c))) / r;
++        if (f == leftOwner) {
++            float travel = -y*.8f, threshold=cfg.sprintDistance/100f;
++            boolean next = sprint ? travel >= threshold*.68f && Math.abs(x) < -y*1.75f
++                                  : travel >= threshold && Math.abs(x) < -y*.80f;
++            boolean lock = cfg.runLock && next && travel >= threshold + .5f && Math.abs(x) < -y*.40f;
++            if (armed != lock) { armed = lock; invalidate(); }
++            if (next != sprint) {
++                sprint = next;
++                if (next) host.tick();
++                invalidate();
++            }
++            f.mask = sprint ? Controls.R : 0;
++        }
+         float m = (float) Math.hypot(x, y);
+         if (m > 1) {
+             x /= m;
+@@ -598,7 +775,7 @@ final class TouchPad extends View {
+     }
+ 
+     private void update(boolean moving) {
+-        long buttons = pulse;
++        long buttons = pulse | wireMask;
+         if (!editing)
+             for (Ctl c : Ctl.values())
+                 if (latched[c.ordinal()] && cfg.hold[c.ordinal()] && active(c)) buttons |= cfg.buttons(c);
+@@ -612,9 +789,16 @@ final class TouchPad extends View {
+         for (Finger f : fingers)
+             if (f.id >= 0 && f.camera && !editing) on |= 2;
+         if (on == 0 && (rx != 0 || ry != 0)) on |= 2;  // (the last swipe's stick going back to the middle)
++        if (locked && !editing) { buttons |= Controls.R; on |= 1; }
++        if (wheelOpen) {
++            if (!cancelled) buttons |= Controls.L;
++            on |= 2;
++        }
+         sticksOn = on;
+         if (buttons != lastButtons || on != 0 || lastSticks != on) {
+-            host.send(buttons, on, lx, -ly, rx, -ry);  // (al juego, hacia arriba positivo)
++            host.send(buttons, on, lx, -ly,
++                    wheelOpen ? (committing() ? wx : 0) : rx,
++                    wheelOpen ? (committing() ? -wy : 0) : -ry);  // (al juego, hacia arriba positivo)
+             lastButtons = buttons;
+             lastSticks = on;
+         }
+@@ -664,7 +848,11 @@ final class TouchPad extends View {
+                 changed = true;
+                 if (changedArea != null) {
+                     // Custom text and combo names can extend past the button plate.
+-                    if (cfg.label[k] != null || ctl.combo()) changedArea.set(0, 0, getWidth(), getHeight());
++                    if (left && leftOwner != null) {
++                        int reach = (int)(radius(ctl)*1.55f)+3;
++                        int px = (int)leftOwner.x0, py = (int)leftOwner.y0;
++                        changedArea.union(px-reach,py-reach,px+reach,py+reach);
++                    } else if (cfg.label[k] != null || ctl.combo()) changedArea.set(0, 0, getWidth(), getHeight());
+                     else {
+                         // Includes the stick knob at full travel, its widest outline and antialiasing.
+                         float extent = 1.25f * radius(ctl) + 2;
+@@ -698,6 +886,12 @@ final class TouchPad extends View {
+ 
+     // Suelta todo (al abrir el menú o al irse la app a segundo plano)
+     void releaseAll() {
++        clearWire();
++        if (wheelOpen) stopWheel();
++        if (leftOwner != null || locked) invalidate();
++        locked = armed = unlocking = false;
++        leftOwner = null;
++        sprint = false;
+         for (Finger f : fingers) {
+             if (f.modWindow) {
+                 host.modTouch(MotionEvent.ACTION_CANCEL, f.id, 0, 0);
+@@ -837,7 +1031,16 @@ final class TouchPad extends View {
+             int a = alpha * cfg.alpha[ctl.ordinal()] / 100;
+             if (editing && !cfg.shown[ctl.ordinal()]) a = a / 3;  // (escondido: se ve tenue, para poder enseñarlo)
+             if (editing && ctl == selected) a = 255;
+-            if (editing || !c.isHardwareAccelerated()) draw(c, ctl, a);
++            if (!editing && ctl == Ctl.LSTICK && leftOwner != null) {
++                float x = leftOwner.x0, y = leftOwner.y0, r = radius(ctl);
++                c.save();
++                c.translate(x-cx(ctl), y-cy(ctl));
++                draw(c, ctl, a);
++                c.restore();
++                float dist = r*cfg.sprintDistance/100f;
++                marker(c,x,y-dist,r,"R",sprint);
++                if (cfg.runLock) marker(c,x,y-dist-.5f*r,r,"LOCK",armed);
++            } else if (editing || !c.isHardwareAccelerated()) draw(c, ctl, a);
+             else drawRetained(c, ctl, a);
+             if (editing && ctl == selected) {  // (el elegido: un marco dorado de puntos)
+                 barPaint.setStyle(Paint.Style.STROKE);
+@@ -849,10 +1052,48 @@ final class TouchPad extends View {
+                 barPaint.setPathEffect(null);
+             }
+         }
++        if (!editing && locked) marker(c,cx(Ctl.LSTICK),cy(Ctl.LSTICK)-radius(Ctl.LSTICK)*1.25f,
++                radius(Ctl.LSTICK),"LOCK",true);
++        if (!editing && wheel != null) drawWheel(c);
+         if (editing) drawBar(c);
+         if (!editing && c.isHardwareAccelerated()) dirtyGlyphs = 0;
+     }
+ 
++    private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private void marker(Canvas c,float x,float y,float r,String label,boolean on) {
++        Paint p=hintPaint;
++        p.setStyle(Paint.Style.FILL);
++        p.setColor(on ? 0xe03eaa72 : 0xb05a381e);
++        float w=label.length()>1 ? .38f*r : .215f*r;
++        c.drawRoundRect(x-w,y-.21f*r,x+w,y+.21f*r,.20f*r,.20f*r,p);
++        p.setTextAlign(Paint.Align.CENTER);
++        p.setTextSize((label.length()>1 ? .20f : .25f)*r);
++        p.setColor(0xffffeac0);
++        c.drawText(label,x,y-(p.ascent()+p.descent())/2,p);
++    }
++
++    private void drawWheel(Canvas c) {
++        float x=cx(Ctl.L), y=cy(Ctl.L), r=ringRadius();
++        Paint p=hintPaint;
++        p.setStyle(Paint.Style.STROKE);
++        p.setStrokeWidth(getHeight()*.004f);
++        p.setColor(cancelled ? 0xfffa615d : 0xbffad084);
++        c.drawCircle(x,y,r,p);
++        if (cancelled) {
++            float d=r*.25f;
++            c.drawLine(x-d,y-d,x+d,y+d,p);
++            c.drawLine(x+d,y-d,x-d,y+d,p);
++            return;
++        }
++        p.setStyle(Paint.Style.FILL);
++        for (int i=0;i<8;i++) {
++            double a=i*Math.PI/4;
++            p.setColor(i==sector ? 0xff67ffb2 : 0xbffad084);
++            c.drawCircle(x+r*.84f*(float)Math.cos(a),y+r*.84f*(float)Math.sin(a),
++                    r*(i==sector ? .077f : .030f),p);
++        }
++    }
++
+     private void drawRetained(Canvas canvas, Ctl ctl, int alpha) {
+         int k = ctl.ordinal();
+         Appearance appearance = artwork[k];
+diff --git a/runtime/src/nnsdk/nvn/hud.cpp b/runtime/src/nnsdk/nvn/hud.cpp
+index 911031e..d3d4443 100644
+--- a/runtime/src/nnsdk/nvn/hud.cpp
++++ b/runtime/src/nnsdk/nvn/hud.cpp
+@@ -40,6 +40,37 @@ namespace nvn {
+ int soc_celsius();
+ int battery_celsius();
+ }  // namespace nvn
++#include <jni.h>
++#include <mutex>
++namespace {
++struct PerfWindow {
++    jlong frames=0, gpuSum=0, gpuCount=0, gpuBusy=-1, ramMB=-1;
++    jlong times[512]{};
++    int count=0;
++};
++std::mutex perfLock;
++PerfWindow windowLog;
++}
++extern "C" JNIEXPORT jlongArray JNICALL Java_io_github_iamwilmar_mhriseport_PerfLog_drain(JNIEnv* env,jclass) {
++    jlong buf[520];
++    int n;
++    {
++        std::lock_guard<std::mutex> guard(perfLock);
++        auto &w=windowLog;
++        buf[0]=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++        buf[1]=w.frames; buf[2]=w.gpuSum; buf[3]=w.gpuCount;
++        buf[4]=w.gpuBusy; buf[5]=w.ramMB;
++        n=w.count;
++        std::copy_n(w.times,n,buf+7);
++        w.frames=w.gpuSum=w.gpuCount=w.count=0;
++        w.gpuBusy=w.ramMB=-1;
++    }
++    float h=nvn::thermal_headroom();
++    buf[6]=std::isfinite(h)&&h>=0 ? jlong(h*1000+.5f) : -1;
++    auto out=env->NewLongArray(n+7);
++    if(out)env->SetLongArrayRegion(out,0,n+7,buf);
++    return out;
++}
+ 
+ namespace nvn::hud {
+ namespace {
+@@ -55,7 +86,7 @@ constexpr uint32_t kW = 44, kH = 26;       // en píxeles del swapchain (1920x10
+ constexpr int32_t kX = 8, kY = 8;          // esquina superior izquierda
+ constexpr uint32_t kRing = 12;             // buffers: más que presentaciones en vuelo (3 reales + 3 de LSFG)
+ // The overlay with its other lines: a box at most this big (scale-2 text, 12 x 20 pixels a character and a line)
+-constexpr uint32_t kStatsW = 1024, kStatsH = 320;  // room for the biggest size (with a mod import's two lines) and the horizontal strip
++constexpr uint32_t kStatsW = 1152, kStatsH = 320;  // room for the biggest size (with a mod import's two lines) and the horizontal strip
+ constexpr int kStatsPad = 8, kStatsLines = 8;
+ std::atomic<int> g_building{0};
+ // A mod being added: percent (-1 none) and its stage, set by import_progress from the app's import thread
+@@ -103,7 +134,24 @@ constexpr Rgba kText{232, 232, 238, 255}, kDim{150, 150, 160, 255};
+ 
+ class Hud {
+ public:
++    uint64_t gpu_serial_ = 0;
++    int64_t gpu_sum_ = 0, gpu_retry_ = 0;
++    int gpu_samples_ = 0, real_count_ = 0, estimate_ = -1;
++    double gpu_ms_ = 0;
+     void real_frame(int64_t now) {
++        int64_t ns = 0;
++        ++real_count_;
++        if (nvn::game_gpu_frame(gpu_serial_, ns) && ns > 0 && ns < 500000000) {
++            gpu_sum_ += ns;
++            ++gpu_samples_;
++        } else ns=0;
++        {
++            std::lock_guard<std::mutex> guard(perfLock);
++            auto& w=windowLog;
++            if(w.count<512)w.times[w.count++]=now;
++            ++w.frames;
++            if(ns>0){w.gpuSum+=ns;++w.gpuCount;}
++        }
+         if (last_real_ && now > last_real_) {
+             intervals_.push_back((now - last_real_) / 1e6);
+             if (intervals_.size() > 300) intervals_.pop_front();
+@@ -122,6 +170,7 @@ public:
+         if (const bool file = NVN_FLAG("no_fps"); !flag_seen_ || file != flag_) flag_seen_ = true, flag_ = hidden_ = file;
+         const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch()).count();
++        sample(now);
+         if (failed_) return;
+         const bool bgra = format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB;
+         if (!bgra && format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_R8G8B8A8_SRGB) return;
+@@ -133,12 +182,12 @@ public:
+         if ((!hidden_ && stats) || importing_only_) {
+             if (extent.width >= 2 * kX + 64 && extent.height >= 2 * kY + 32 &&
+                 (!stats_buffers_.empty() || create(stats_buffers_, kStatsW, kStatsH))) {
+-                sample(now);
++
+                 const uint32_t slot = stats_next_;
+                 Buffer& b = stats_buffers_[slot];
+                 stats_next_ = (stats_next_ + 1) % kRing;
+                 uint32_t bw = 0, bh = 0;
+-                draw_stats(reinterpret_cast<Rgba*>(b.data), bgra, &bw, &bh);
++                draw_stats(reinterpret_cast<Rgba*>(b.data), bgra, &bw, &bh, extent.width - 2 * kX);
+                 bw = std::min(bw, extent.width - 2 * kX);
+                 bh = std::min(bh, extent.height - 2 * kY);
+                 const int32_t ox = anchor_x(extent.width, bw);
+@@ -423,35 +472,51 @@ private:
+     }
+     // The GPU's busy %, from wherever this phone's driver puts it: Adreno's two kgsl files, or the one many Mali and
+     // PowerVR kernels have. -1 where none of them can be read (most phones keep them from apps on newer Android).
+-    int gpu_busy() {
+-        // (MediaTek's GED driver has its own: "loading idle block", the first is the busy %)
+-        static const char* const kPaths[] = {"/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+-                                             "/sys/class/kgsl/kgsl-3d0/gpubusy", "/sys/kernel/gpu/gpu_busy",
+-                                             "/sys/kernel/ged/hal/gpu_utilization"};
+-        constexpr int kCount = sizeof kPaths / sizeof kPaths[0];
+-        char buf[64];
+-        for (int k = gpu_source_ >= 0 ? gpu_source_ : 0; k < kCount; k++) {
+-            if (gpu_source_ == -1) break;
+-            if (!read_file(kPaths[k], buf, sizeof buf)) {
+-                if (gpu_source_ >= 0) return -1;  // (it was readable a moment ago: a hiccup)
+-                continue;
+-            }
+-            int value = -1;
+-            if (k == 1) {  // "busy total": cycles in the last sample window
+-                unsigned long long busy = 0, total = 0;
+-                if (sscanf(buf, "%llu %llu", &busy, &total) == 2) value = total ? static_cast<int>(busy * 100 / total) : 0;
+-            } else {
+-                value = atoi(buf);
+-            }
+-            if (value < 0) continue;
+-            if (gpu_source_ < 0) NVN_LOG("hud: GPU load from %s\n", kPaths[k]);
+-            gpu_source_ = k;
+-            return std::min(value, 100);
++    static int parse_gpu(const char* buf, bool ratio) {
++        if (ratio) {
++            unsigned long long busy=0, total=0;
++            if (sscanf(buf,"%llu %llu",&busy,&total)!=2 || total==0 || busy>total) return -1;
++            return int(100.0 * busy / total + .5);
+         }
+-        if (gpu_source_ == -2) NVN_LOG("hud: this phone doesn't let apps read the GPU load\n");
+-        gpu_source_ = -1;
++        char* end=nullptr;
++        long v=strtol(buf,&end,10);
++        if (end==buf || v<0 || v>100 || (*end && !strchr(" %\r\n\t",*end))) return -1;
++        return int(v);
++    }
++    int gpu_busy(int64_t now) {
++        static const char* const paths[] = {
++            "/sys/kernel/ged/hal/gpu_utilization",
++            "/sys/module/ged/parameters/gpu_loading",
++            "/sys/class/misc/mali0/device/utilisation",
++            "/sys/class/misc/mali0/device/utilization",
++            "/sys/kernel/gpu/gpu_busy",
++            "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
++            "/sys/class/kgsl/kgsl-3d0/gpubusy"};
++        constexpr int count=sizeof(paths)/sizeof(paths[0]);
++        if (now < gpu_retry_) return -1;
++        for (int k=-1;k<count;++k) {
++            int i=k<0?gpu_source_:k;
++            if (i<0 || (k>=0 && i==gpu_source_)) continue;
++            char buf[96];
++            if (!read_file(paths[i],buf,sizeof buf)) continue;
++            int v=parse_gpu(buf,i==count-1);
++            if (v<0) continue;
++            if (gpu_source_!=i) NVN_LOG("hud: GPU load from %s\n", paths[i]);
++            gpu_source_=i;
++            return v;
++        }
++        gpu_source_=-1;
++        gpu_retry_=now+15000000000LL;
+         return -1;
+     }
++    void gpu_sample(int64_t elapsed) {
++        estimate_=-1;
++        if (elapsed>0 && elapsed<1500000000LL && gpu_samples_>=3 && gpu_samples_*2>=real_count_) {
++            gpu_ms_=double(gpu_sum_)/gpu_samples_/1e6;
++            estimate_=int(std::min(100.,gpu_ms_*1e8*real_count_/elapsed)+.5);
++        }
++        gpu_sum_=gpu_samples_=real_count_=0;
++    }
+     // Everything the lines show, twice a second (a few small reads: nothing next to a frame)
+     void sample(int64_t now) {
+         if (sampled_at_ && now - sampled_at_ < 500'000'000) return;
+@@ -471,8 +536,9 @@ private:
+             cpu_ = static_cast<int>(std::min(100.0, 100.0 * busy / (wall * cores)) + 0.5);
+         }
+         cpu_ticks_ = ticks;
++        gpu_sample(now-sampled_at_);
+         sampled_at_ = now;
+-        if (!NVN_FLAG("no_hud_gpu")) gpu_ = gpu_busy();
++        gpu_ = gpu_busy(now);
+         if (read_file("/proc/self/statm", buf, sizeof buf)) {
+             unsigned long size = 0, resident = 0;
+             if (sscanf(buf, "%lu %lu", &size, &resident) == 2)
+@@ -484,6 +550,11 @@ private:
+             if (const char* a = strstr(buf, "MemAvailable:")) sscanf(a + 13, "%lu", &available);
+             if (total) ram_total_ = total / 1048576.0f, ram_used_ = (total - std::min(total, available)) / 1048576.0f;
+         }
++        {
++            std::lock_guard<std::mutex> guard(perfLock);
++            windowLog.gpuBusy=gpu_;
++            windowLog.ramMB=ram_app_>0?jlong(ram_app_*1024+.5f):-1;
++        }
+         // The game's frames: their average length over the last half second or so, and the 1 % low (the fps of the
+         // slowest 1 % of the last 300)
+         if (!intervals_.empty()) {
+@@ -498,7 +569,7 @@ private:
+         }
+     }
+     // The box: the FPS (in its colour) and each line that's on. bw, bh: the part of the buffer drawn.
+-    void draw_stats(Rgba* px, bool bgra, uint32_t* bw, uint32_t* bh) {
++    void draw_stats(Rgba* px, bool bgra, uint32_t* bw, uint32_t* bh, uint32_t available) {
+         if (last_real_ - text_at_ > 250000000 || !text_at_) {
+             text_at_ = last_real_;
+             shown_ = static_cast<int>(reals_.size() + generated_.size());
+@@ -526,8 +597,9 @@ private:
+         }
+         if (!NVN_FLAG("no_hud_gpu")) {
+             if (gpu_ >= 0) snprintf(lines[n].text, sizeof lines[n].text, "GPU %d%%", gpu_);
++            else if (estimate_>=0) snprintf(lines[n].text,sizeof lines[n].text,"GPU EST %d%% %.1fMS",estimate_,gpu_ms_);
+             else snprintf(lines[n].text, sizeof lines[n].text, "GPU N/A");
+-            lines[n++].color = gpu_ >= 95 ? kWarn : gpu_ < 0 ? kDim : kText;
++            lines[n++].color = gpu_ >= 95 ? kWarn : gpu_ < 0 && estimate_ < 0 ? kDim : kText;
+         }
+         if (!NVN_FLAG("no_hud_ram")) {
+             snprintf(lines[n].text, sizeof lines[n].text, "RAM %.1f GB  %.1f/%.1f", ram_app_, ram_used_, ram_total_);
+@@ -585,24 +657,45 @@ private:
+             snprintf(lines[n].text, sizeof lines[n].text, "DEBUG ON  SLOW");
+             lines[n++].color = kBad;
+         }
+-        const int cell = cell_;                  // pixels per font dot (1, 2 or 3)
+-        const int cw = 6 * cell, lh = 10 * cell;  // character advance, line height
++        const int cell = cell_;
++        const int cw = 6 * cell, lh = 10 * cell;
+         const int pad = kStatsPad * cell / 2;
+         int xs[kStatsLines + 2] = {}, ys[kStatsLines + 2] = {};
+         int w = 0, h = 0;
+-        if (horizontal_) {  // one row: items side by side, those that don't fit in the buffer are left out
+-            int x = pad, used = 0;
+-            for (int k = 0; k < n; k++) {
+-                const int len = static_cast<int>(strlen(lines[k].text)) * cw;
+-                if (x + len + pad > static_cast<int>(kStatsW)) break;
+-                xs[k] = x;
+-                ys[k] = pad;
+-                x += len + 2 * cw;
+-                used++;
++        if (horizontal_) {
++            // Keep the selected font. Wrap whole metrics, balancing rows without adding more rows.
++            int width[kStatsLines+2], row[kStatsLines+2], used[kStatsLines+2];
++            int hi = int(std::min(kStatsW, available)) - 2 * pad, lo = 0;
++            for (int k=0;k<n;++k) {
++                width[k] = int(strlen(lines[k].text))*cw - cell;
++                lo = std::max(lo, width[k]);
++            }
++            auto pack = [&](int limit) {
++                int r=0;
++                used[0]=0;
++                for (int k=0;k<n;++k) {
++                    if (used[r] && used[r]+2*cw+width[k]>limit) used[++r]=0;
++                    row[k]=r;
++                    xs[k]=used[r] ? used[r]+2*cw : 0;
++                    used[r]=xs[k]+width[k];
++                }
++                return r+1;
++            };
++            const int rows=pack(hi);
++            if (rows>1) {
++                while (lo<hi) {
++                    int mid=(lo+hi)/2;
++                    if (pack(mid)>rows) lo=mid+1;
++                    else hi=mid;
++                }
++                pack(lo);
++            }
++            w=*std::max_element(used,used+rows)+2*pad;
++            h=(rows-1)*lh+7*cell+2*pad;
++            for (int k=0;k<n;++k) {
++                xs[k]+=(w-used[row[k]])/2;
++                ys[k]=pad+row[k]*lh;
+             }
+-            n = used;
+-            w = std::max(0, x - 2 * cw + pad);
+-            h = 7 * cell + 2 * pad;
+         } else {
+             size_t longest = 0;
+             for (int k = 0; k < n; k++) longest = std::max(longest, strlen(lines[k].text));
+@@ -837,3 +930,7 @@ int battery_celsius() {
+ extern "C" __attribute__((visibility("default"))) void nnsdk_import_progress(int percent, const char* stage) {
+     nvn::hud::import_progress(percent, stage);
+ }
++
++extern "C" JNIEXPORT jint JNICALL Java_io_github_iamwilmar_mhriseport_PerfLog_chip(JNIEnv*,jclass){
++    return nvn::soc_celsius();
++}
