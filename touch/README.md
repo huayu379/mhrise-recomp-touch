@@ -5,7 +5,7 @@
 在 Linux 上准备 Git、JDK 17、CMake、Make、Python 3、Lua 5.4、curl、zip、unzip、xz，以及 Android SDK 33、Build Tools 35.0.0 和 NDK 28.2.13676358。设置 ANDROID_HOME，在仓库根目录执行下面的命令。
 
 ```bash
-bash build.sh 6.15
+bash build.sh 6.16
 ```
 
 构建结束后终端会显示 APK 路径。自签名版本不能直接覆盖其他签名的安装包。

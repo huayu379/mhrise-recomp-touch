@@ -31,6 +31,7 @@ local function component(o) o.get_type_definition=function() return t end return
 local _,palette=gui(41,"","")
 local _,circle=gui(40,"","")
 circle.get_GlobalPosition={x=1218,y=909}
+palette.get_GlobalPosition={x=925,y=695}
 local items={}
 for i=1,3 do
  local _,v=gui(i+50,"","")
@@ -71,9 +72,12 @@ end} end}
 t={get_method=function() return 1 end,get_field=function(_,k) return {get_data=function(_,o) return o[k] end} end}
 local function id(n) return n end
 sdk={get_native_singleton=id,find_type_definition=function() return t end,typeof=id,call_native_func=function() return scene end,hook=function(_,_,p) post=p end,to_int64=id,to_ptr=id}
+local lines={}
+for l in io.lines(arg[1]) do lines[#lines+1]=l end
+local geometry=nil
 local setting=0
 local ack=""
-fs={read=function() return tostring(setting) end,write=function(k,v) ack=v end}
+fs={read=function(key) if key=="shortcut_geometry.txt" then return geometry end return tostring(setting) end,write=function(k,v) ack=v end}
 sdk.to_managed_object=id
 log={info=error}
 local hooks,storage={},{}
@@ -141,3 +145,29 @@ assert(opt(0)==0 and manager.QuestMapState==0 and ack=="2:MATCH",ack)
 setting=4 run(4) assert(opt(0)==0)
 assert(view.get_Position.y==30 and m.get_Position.y==0)
 print("PASS: update overwrite, input overwrite, ACK, rapid taps, hidden, zero displacement, HUD")
+
+local function near(x,y) assert(math.abs(x-y)<.05,tostring(x).." ~= "..tostring(y)) end
+local function check(i,x,y,k,px,py,pk,cx,cy)
+ geometry=lines[i]
+ run(95)
+ cx=cx or 960; cy=cy or 716
+ near(w.get_Position.x+cx+258,x)
+ near(w.get_Position.y+cy+193,y)
+ near(circle.get_Scale.x,k)
+ near(palette.get_Scale.y,pk)
+ near(cx-35+w.get_Position.x+palette.get_Position.x+35*pk,px)
+ near(cy-21+w.get_Position.y+palette.get_Position.y+21*pk,py)
+end
+local function x(u) return 960+(u-960)*1080/881 end
+local function y(v) return v*1080/881 end
+local lx,ly=x(1920*.711255431),621
+local dx,dy=x(1920*.2982684076),918
+check(1,lx,ly,1.74,dx,dy,1)
+check(2,x(1150),y(340),1.74,dx,dy,1)
+check(3,x(1150),y(340),1.74,dx,dy,1.35)
+check(4,x(1333),y(411),1.74*1.2,x(440),y(520),.8)
+check(5,1600,550,1.74,550,830,1,1200,716)
+check(6,1080,336,1.74,480,840,1)
+check(1,lx,ly,1.74,dx,dy,1)
+geometry="invalid" run(20) near(circle.get_Scale.x,1.74)
+print("PASS: 1219, L drag, D-pad scale, both moved and resized, wide and letterbox, reset")

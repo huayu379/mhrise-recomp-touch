@@ -72,7 +72,7 @@ index bd0295e..ab16c8b 100644
          org.json.JSONObject controls = o.getJSONObject("controls");
          for (Ctl c : Ctl.values()) {
 diff --git a/android/java/io/github/iamwilmar/mhriseport/GameActivity.java b/android/java/io/github/iamwilmar/mhriseport/GameActivity.java
-index 2ee62c0..2c0fd18 100644
+index 2ee62c0..36429de 100644
 --- a/android/java/io/github/iamwilmar/mhriseport/GameActivity.java
 +++ b/android/java/io/github/iamwilmar/mhriseport/GameActivity.java
 @@ -226,6 +226,20 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host
@@ -129,6 +129,35 @@ index 2ee62c0..2c0fd18 100644
          if (lanDiagnostics != null) lanDiagnostics.close();
          // NativeActivity will tear down the runtime. Let parked threads finish cleanup with audio paused.
          RuntimeLifecycle.update(false, true);
+@@ -507,6 +527,7 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host
+         applyPad();
+         pad.setRedrawFps(touchFps());
+         pad.invalidate();
++        pad.syncShortcuts();
+         showCapture();
+         pad.setModsAvailable(luaScripts());
+         applyTurbo(true);
+@@ -564,6 +585,7 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host
+         pad.releaseAll();
+         pad.editing = true;
+         pad.invalidate();
++        pad.syncShortcuts();
+     }
+
+     // ---- TouchPad.Host ----
+@@ -661,10 +683,12 @@ public final class GameActivity extends NativeActivity implements TouchPad.Host
+     public void editDone() {
+         controls.saveNow();
+         pad.invalidate();
++        pad.syncShortcuts();
+     }
+
+     @Override
+     public void layoutChanged() {
++        pad.syncShortcuts();
+         controls.save();
+     }
+
 diff --git a/android/java/io/github/iamwilmar/mhriseport/LiveMeter.java b/android/java/io/github/iamwilmar/mhriseport/LiveMeter.java
 new file mode 100644
 index 0000000..7210b25
@@ -218,7 +247,7 @@ index 0000000..7210b25
 +    }
 +}
 diff --git a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java b/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java
-index e9075ee..d4af4f5 100644
+index e9075ee..3f91023 100644
 --- a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java
 +++ b/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java
 @@ -298,14 +298,7 @@ final class SettingsMenu {
@@ -266,8 +295,8 @@ index e9075ee..d4af4f5 100644
 +                tr("Push past R to LOCK and lift. Touch the stick to stop.", "推到 R 后再上推半个摇杆半径，到 LOCK 松手持续向前跑。再碰摇杆解除。"),
 +                () -> cfg.runLock ? 1 : 0,v -> cfg.runLock=v!=0);
 +        number(tr("Item cancel radius","道具轮盘取消半径"),
-+                tr("From L, as a percentage of screen height. Leave the ring to cancel. Use Type 1.",
-+                   "以 L 为圆心，按屏幕高度计算。越界立即取消，圈内松手确认。请使用快捷轮盘类型 1。"),
++                tr("Base radius at 70% L size. Scales with L and the overall button size. Leave the ring to cancel. Use Type 1.",
++                   "以 70% 大小的 L 键为基准，轮盘跟随 L 键和全局大小缩放，实际半径限制在屏幕高度的 10% 至 40%。越界立即取消，圈内松手确认。请使用快捷轮盘类型 1。"),
 +                15,40,1," %", () -> cfg.cancelRadius,v -> cfg.cancelRadius=v);
          number(tr("Stick dead zone", "摇杆死区"),
                  tr("How far a touch stick moves from its centre before it counts.", "虚拟摇杆离开中心多远后开始响应。"), 0, 30, 1, " %",
@@ -282,7 +311,7 @@ index e9075ee..d4af4f5 100644
          "capture_button", "count_check", "depth_gequal", "dock_mode", "effects_lower", "effects_lowest", "fast_depth", "fps_20", "fps_25", "fps_40",
          "fps_45", "fps_90", "fps_120", "gpu_occlusion", "hud_battery", "hud_cpu", "hud_frametime", "hud_gpu", "hud_ram", "hud_shaders", "no_hud_battery", "no_hud_cpu",
 diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
-index 3ba946c..3ce4555 100644
+index 3ba946c..01f0683 100644
 --- a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
 +++ b/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
 @@ -190,7 +190,7 @@ final class TouchPad extends View {
@@ -457,7 +486,7 @@ index 3ba946c..3ce4555 100644
                          release(f, !all);
                      }
                      if (f.camera) {
-@@ -464,6 +573,112 @@ final class TouchPad extends View {
+@@ -464,6 +573,147 @@ final class TouchPad extends View {
          postDelayed(cameraStop, 70);
      }
 
@@ -467,7 +496,38 @@ index 3ba946c..3ce4555 100644
 +    private boolean locked, armed, unlocking, cancelled;
 +    private int sector = -1;
 +    private boolean committing() { return wheelOpen && wheel == null && selecting && ready; }
-+    private float ringRadius() { return getHeight()*cfg.cancelRadius/100f; }
++    // Both the outer ring and the native eight-slot HUD use this radius.
++    private float ringRadius() {
++        return ShortcutGeometry.radius(getHeight(), cfg.cancelRadius, unit(), scale(Ctl.L));
++    }
++
++    private String sentGeometry;
++    private final Runnable sendGeometry = () -> writeGeometry();
++    void syncShortcuts() {
++        removeCallbacks(sendGeometry);
++        postDelayed(sendGeometry, 32);
++    }
++    private void writeGeometry() {
++        if (getWidth() <= 0 || getHeight() <= 0 || !(getContext() instanceof GameActivity)) return;
++        java.io.File folder=SettingsMenu.gameFolder((GameActivity)getContext());
++        if (folder==null) return;
++        Ini ini=new Ini(folder);
++        float ratio=ini.on("aspect_4_3") ? 4f/3 : ini.on("aspect_16_10") ? 1.6f :
++                ini.on("aspect_21_9") ? 21f/9 : ini.on("aspect_stretch") ? (float)getWidth()/getHeight() : 16f/9;
++        String value=ShortcutGeometry.encode(getWidth(),getHeight(),ratio,
++            cx(Ctl.L),cy(Ctl.L),ringRadius(),cx(Ctl.DPAD),cy(Ctl.DPAD),radius(Ctl.DPAD));
++        if(value.equals(sentGeometry)) return;
++        java.io.File dir=new java.io.File(getContext().getFilesDir(),"reframework/data");
++        try {
++            java.nio.file.Files.createDirectories(dir.toPath());
++            java.io.File tmp=new java.io.File(dir,"shortcut_geometry.tmp");
++            java.nio.file.Files.write(tmp.toPath(),value.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
++            java.nio.file.Files.move(tmp.toPath(),new java.io.File(dir,"shortcut_geometry.txt").toPath(),
++                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
++            sentGeometry=value;
++        } catch(java.io.IOException ex) { android.util.Log.w("Touch","Shortcut geometry",ex); }
++    }
++
 +    private final Runnable openWheel = () -> {
 +        ready = true;
 +
@@ -516,7 +576,11 @@ index 3ba946c..3ce4555 100644
 +        }
 +        float dx=px-f.x0, dy=py-f.y0;
 +        float d=(float)Math.hypot(dx,dy);
-+        if (d < getHeight() * (selecting ? .042f : .066f)) return;
++        if (d < Math.min(getHeight() * (selecting ? .042f : .066f),ringRadius()*.30f)) return;
++        // The target dots are centered on L, even when the thumb landed off-center.
++        dx=px-cx(Ctl.L); dy=py-cy(Ctl.L);
++        d=(float)Math.hypot(dx,dy);
++        if (d < ringRadius()*.16f) return;
 +        double step=Math.PI/4, angle=Math.atan2(dy,dx);
 +        int next=(int)Math.round(angle/step) & 7;
 +        if (next == sector || (selecting && (wx*dx+wy*dy)/d > Math.cos(step*.57))) return;
@@ -570,7 +634,7 @@ index 3ba946c..3ce4555 100644
      private void press(Finger f, boolean first) {
          Ctl c = f.ctl;
          if (c == Ctl.LSTICK || c == Ctl.RSTICK) {
-@@ -487,6 +702,7 @@ final class TouchPad extends View {
+@@ -487,6 +737,7 @@ final class TouchPad extends View {
              return;
          }
          f.mask = cfg.buttons(c);
@@ -578,7 +642,7 @@ index 3ba946c..3ce4555 100644
          if (first || f.mask != 0) host.tick();
      }
 
-@@ -506,6 +722,7 @@ final class TouchPad extends View {
+@@ -506,6 +757,7 @@ final class TouchPad extends View {
          if (!cfg.slide) return;
          Ctl under = hit(f.x, f.y);
          if (under != null && under != c && isButton(under)) {  // (al pasar a otro botón: suelta este y pulsa aquel)
@@ -586,7 +650,7 @@ index 3ba946c..3ce4555 100644
              f.ctl = under;
              f.dirs = 0;
              press(f, true);
-@@ -513,13 +730,18 @@ final class TouchPad extends View {
+@@ -513,13 +765,18 @@ final class TouchPad extends View {
      }
 
      private void release(Finger f, boolean lifted) {
@@ -606,7 +670,7 @@ index 3ba946c..3ce4555 100644
              // un toque corto sin mover el stick: L3 / R3
              long held = SystemClock.uptimeMillis() - f.down;
              if (held < 250 && Math.hypot(f.x - f.x0, f.y - f.y0) < radius(c) * 0.18f) {
-@@ -532,7 +754,15 @@ final class TouchPad extends View {
+@@ -532,7 +789,15 @@ final class TouchPad extends View {
                  }, 90);
              }
          }
@@ -623,7 +687,7 @@ index 3ba946c..3ce4555 100644
          if (c == Ctl.RSTICK) rx = ry = 0;
          f.mask = 0;
          f.dirs = 0;
-@@ -542,7 +772,21 @@ final class TouchPad extends View {
+@@ -542,7 +807,21 @@ final class TouchPad extends View {
      private void stickTo(Finger f) {
          Ctl c = f.ctl;
          float r = radius(c) * 0.8f;
@@ -646,7 +710,7 @@ index 3ba946c..3ce4555 100644
          float m = (float) Math.hypot(x, y);
          if (m > 1) {
              x /= m;
-@@ -598,7 +842,7 @@ final class TouchPad extends View {
+@@ -598,7 +877,7 @@ final class TouchPad extends View {
      }
 
      private void update(boolean moving) {
@@ -655,7 +719,7 @@ index 3ba946c..3ce4555 100644
          if (!editing)
              for (Ctl c : Ctl.values())
                  if (latched[c.ordinal()] && cfg.hold[c.ordinal()] && active(c)) buttons |= cfg.buttons(c);
-@@ -612,9 +856,16 @@ final class TouchPad extends View {
+@@ -612,9 +891,16 @@ final class TouchPad extends View {
          for (Finger f : fingers)
              if (f.id >= 0 && f.camera && !editing) on |= 2;
          if (on == 0 && (rx != 0 || ry != 0)) on |= 2;  // (the last swipe's stick going back to the middle)
@@ -673,7 +737,7 @@ index 3ba946c..3ce4555 100644
              lastButtons = buttons;
              lastSticks = on;
          }
-@@ -664,7 +915,11 @@ final class TouchPad extends View {
+@@ -664,7 +950,11 @@ final class TouchPad extends View {
                  changed = true;
                  if (changedArea != null) {
                      // Custom text and combo names can extend past the button plate.
@@ -686,7 +750,21 @@ index 3ba946c..3ce4555 100644
                      else {
                          // Includes the stick knob at full travel, its widest outline and antialiasing.
                          float extent = 1.25f * radius(ctl) + 2;
-@@ -698,6 +953,12 @@ final class TouchPad extends View {
+@@ -684,6 +974,7 @@ final class TouchPad extends View {
+
+     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+         super.onSizeChanged(w, h, oldW, oldH);
++        syncShortcuts();
+         dirtyGlyphs = -1L;
+     }
+
+@@ -693,11 +984,18 @@ final class TouchPad extends View {
+         nextAnimationFrame = 0;
+         for (Appearance a : artwork) if (a.node != null) a.node.discardDisplayList();
+         dirtyGlyphs = -1L;
++        removeCallbacks(sendGeometry);
+         super.onDetachedFromWindow();
+     }
 
      // Suelta todo (al abrir el menú o al irse la app a segundo plano)
      void releaseAll() {
@@ -699,7 +777,7 @@ index 3ba946c..3ce4555 100644
          for (Finger f : fingers) {
              if (f.modWindow) {
                  host.modTouch(MotionEvent.ACTION_CANCEL, f.id, 0, 0);
-@@ -837,7 +1098,16 @@ final class TouchPad extends View {
+@@ -837,7 +1135,16 @@ final class TouchPad extends View {
              int a = alpha * cfg.alpha[ctl.ordinal()] / 100;
              if (editing && !cfg.shown[ctl.ordinal()]) a = a / 3;  // (escondido: se ve tenue, para poder enseñarlo)
              if (editing && ctl == selected) a = 255;
@@ -717,7 +795,7 @@ index 3ba946c..3ce4555 100644
              else drawRetained(c, ctl, a);
              if (editing && ctl == selected) {  // (el elegido: un marco dorado de puntos)
                  barPaint.setStyle(Paint.Style.STROKE);
-@@ -849,10 +1119,50 @@ final class TouchPad extends View {
+@@ -849,10 +1156,50 @@ final class TouchPad extends View {
                  barPaint.setPathEffect(null);
              }
          }
@@ -768,6 +846,25 @@ index 3ba946c..3ce4555 100644
      private void drawRetained(Canvas canvas, Ctl ctl, int alpha) {
          int k = ctl.ordinal();
          Appearance appearance = artwork[k];
+@@ -991,3 +1338,18 @@ final class TouchPad extends View {
+         return c.combo() || name.length() <= 2 ? name : name.toLowerCase(java.util.Locale.ROOT);
+     }
+ }
++
++final class ShortcutGeometry {
++    static float radius(float height,int percent,float unit,float scale) {
++        float r=unit*scale*(percent/100f)/.70f;
++        return Math.max(.10f*height,Math.min(.40f*height,r));
++    }
++    static String encode(float w,float h,float ratio,float lx,float ly,float ring,float dx,float dy,float pad) {
++        // Exclude side or top bars, then convert device pixels to RE Engine HUD units.
++        float cw=Math.max(1920f,1080f*ratio),ch=Math.max(1080f,1920f/ratio);
++        float k=Math.max(cw/w,ch/h);
++        float x0=(cw-w*k)/2f, y0=(ch-h*k)/2f;
++        return "1 "+cw+" "+ch+" "+(x0+lx*k)+" "+(y0+ly*k)+" "+(ring*k)+" "+
++                (x0+dx*k)+" "+(y0+dy*k)+" "+(pad*k);
++    }
++}
 diff --git a/runtime/src/nnsdk/nvn/hud.cpp b/runtime/src/nnsdk/nvn/hud.cpp
 index 911031e..41fac0a 100644
 --- a/runtime/src/nnsdk/nvn/hud.cpp
@@ -1156,7 +1253,7 @@ index 599edbd..aea753b 100644
 
  // Registro de ritmo (siempre, sin <datos>/verbose_log): cada 10 s, si hubo algún frame de más de 40 ms (por debajo de 30 fps,
 diff --git a/tools/build_apk.sh b/tools/build_apk.sh
-index cc64d03..635e09d 100755
+index cc64d03..ce13322 100755
 --- a/tools/build_apk.sh
 +++ b/tools/build_apk.sh
 @@ -64,6 +64,7 @@ python3 "$ROOT/tools/apk_notices.py" "$STAGE/assets/licenses" "${NOTICE_ARGS[@]}
@@ -1172,8 +1269,8 @@ index cc64d03..635e09d 100755
  VERSION_ARGS=()
  if [[ "${VERSION:-}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
 -  CODE=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-+  CODE=1000176
-+  VERSION=1.0.139-touch6.15
++  CODE=1000177
++  VERSION=1.0.139-touch6.16
    VERSION_ARGS=(--version-name "$VERSION" --version-code "$CODE" --replace-version)
  fi
  "$BT/aapt2" link --manifest "$MANIFEST" -I "$JAR" -R "$STAGE/res.zip" --auto-add-overlay \

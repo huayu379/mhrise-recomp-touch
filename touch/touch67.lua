@@ -326,12 +326,12 @@ local function bind()
     end
     pcall(entries,scene,"GuiQuestHudCustomShortCircle",function(o)
         local palette=field(o,"_CustomShortPalette")
-        add("palette",palette)
+        local pe=add("palette",palette)
         local p=field(o,"_CustomShortCirclePanel")
         local e=add("circle",p)
         if e and e.id=="circle" then
             e.center=field(o,"_CustomShortCircleButton")
-            for _,v in ipairs(found) do if v.id=="shortcuts" then v.split=true end end
+            for _,v in ipairs(found) do if v.id=="shortcuts" then v.split=true; if pe then pe.root=v.key end end end
         end
     end)
     pcall(entries,scene,"GuiHud_TgCamera",targets)
@@ -354,21 +354,59 @@ local function icons(e)
     end
     if e.place then apply(e,e.place) end
 end
+-- The Android overlay exports physical centers and radii in HUD canvas units.
+-- Baseline anchors measured on the 1920x1080 game canvas, before moving its parent.
+local layout={x=240,y=-289,px=-715,py=491,wheel=1.74,pad=1,cx=960,cy=716}
+local previous
+local function readGeometry()
+    local raw=fs.read("shortcut_geometry.txt")
+    if not raw or raw==previous then return end
+    local a={}
+    for word in raw:gmatch("%S+") do
+        local n=tonumber(word)
+        if not n or not (math.abs(n)<20000) then return end
+        a[#a+1]=n
+    end
+    if #a~=9 or a[1]~=1 then return end
+    local _,w,h,lx,ly,r,dx,dy,p=table.unpack(a)
+    if w<1900 or h<1070 or r<=0 or p<=0 then return end
+    local function clamp(v,limit) return math.min(limit,math.max(0,v)) end
+    local cx,cy=w/2,h-364
+    local x,y=clamp(lx,w)-(cx+258),clamp(ly,h)-(cy+193)
+    layout={x=x,y=y,px=clamp(dx,w)-cx-x,py=clamp(dy,h)-cy-y,
+            wheel=1.74*r/259.2,pad=p/140.4,cx=cx,cy=cy}
+    previous=raw
+end
 local function wheel(e)
-    if e.id=="shortcuts" and e.split then apply(e,{240,-289,100,100}); return end
-    if not e.place then
-        local dx,dy=0,0
-        if e.id=="shortcuts" then dx,dy=240,-289 end
+    local l=layout
+    if e.id=="shortcuts" and e.split then
+        apply(e,{l.x,l.y,100,100})
+        return
+    end
+    local palette=e.id=="palette"
+    local k=palette and l.pad or l.wheel
+    if not e.pivot then
         local g=call(e.panel,"get_GlobalPosition")
         local c=e.center and call(e.center,"get_GlobalPosition")
-        if g and c and math.abs(c.x-g.x)<500 and math.abs(c.y-g.y)<500 then
-            dx,dy=dx+.74*(g.x-c.x),dy+.74*(g.y-c.y)
+        local x,y=0,0
+        if palette and g then
+            local root=e.root and states[e.root]
+            local ax,ay=l.cx,l.cy
+            if root and root.wx and root.changed and frame-root.changed>2 then
+                ax,ay=ax+root.wx-root.bx,ay+root.wy-root.by
+            end
+            if math.abs(g.x-ax)<420 and math.abs(g.y-ay)<220 then x,y=g.x-ax,g.y-ay end
+        elseif g and c and math.abs(g.x-c.x)<500 and math.abs(g.y-c.y)<500 then
+            x,y=g.x-c.x,g.y-c.y
         elseif g and e.id=="shortcuts" then
-            dx,dy=dx+.74*(g.x-1218),dy+.74*(g.y-909)
+            x,y=g.x-(l.cx+258),g.y-(l.cy+193)
         end
-        e.place={dx,dy,174,174}
+        e.pivot={x,y}
     end
-    apply(e,e.place)
+    local x,y=0,0
+    if palette then x,y=l.px,l.py
+    elseif e.id=="shortcuts" then x,y=l.x,l.y end
+    apply(e,{x+(k-1)*e.pivot[1],y+(k-1)*e.pivot[2],100*k,100*k})
 end
 -- Keep the original GUI transforms. 0=normal, 1=hidden, 2=zoom in QuestMapState.
 local zoom,seq,release=false,0,false
@@ -447,7 +485,7 @@ end
 local function tick(e)
     -- Child of the translated shortcut HUD. Move its D-pad only, in 1080p canvas units.
     if e.id=="minimap" then return
-    elseif e.id=="palette" then apply(e,{-715,491,100,100})
+    elseif e.id=="palette" then wheel(e)
     elseif e.id=="shortcuts" or e.id=="circle" then wheel(e)
     elseif e.id=="party" then apply(e,{1570,-190,100,100})
     elseif e.id=="monster" then icons(e)
@@ -456,6 +494,7 @@ local function tick(e)
 end
 re.on_pre_application_entry("BeginRendering",function()
     frame=frame+1
+    if frame%8==1 then pcall(readGeometry) end
     if frame%4==0 then pcall(mapTap) end
     manager,window=nil,nil
     if frame%60==1 then
@@ -466,7 +505,7 @@ re.on_pre_application_entry("BeginRendering",function()
         local keep={}
         for _,e in ipairs(found) do
             local old=prev[e.key]
-            if old and old.id==e.id then e.place=old.place; e.track=old.track end
+            if old and old.id==e.id then e.place=old.place; e.track=old.track; e.pivot=old.pivot end
             keep[e.key]=states[e.key]
         end
         for key in pairs(active) do keep[key]=states[key] end
