@@ -1,8 +1,16 @@
 # MH Rise Recomp Touch
 
-在 Android 上用触屏控制冲刺和快捷轮盘，并记录每秒的帧率、GPU 耗时与温度。这里维护相对 [klark231/mhrise-recomp v1.0.139](https://github.com/klark231/mhrise-recomp/tree/250a957b886c43a34bcd17e6a03fae79dcf6e46c) 的非官方源码补丁。感谢上游作者和贡献者。
+在 Android 上用触屏控制冲刺和快捷轮盘，并查看帧率、GPU 耗时与温度。这里维护相对 [klark231/mhrise-recomp v1.0.139](https://github.com/klark231/mhrise-recomp/tree/250a957b886c43a34bcd17e6a03fae79dcf6e46c) 的非官方源码补丁。感谢上游作者和贡献者。
 
-## 两个版本有什么区别？
+## v6.14 触控与 HUD 测试版
+
+基于 v6.6 NoCSV ab62，推荐搭配 [1219 触控布局](v6.14/mhrise-touch-layout-1219.zip)。保留实时性能栏，关闭 CSV 记录。道具轮盘、快捷栏、角色状态、怪物头像和采集提示已按手机横屏布局调整。**地图切换仍待真机确认。**
+
+[预发布安装包](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v6.14) · [安装、操作、测试进度与构建说明](v6.14/README.md) · [源码补丁](v6.14/touch.patch) · [HUD 脚本](v6.14/touch67.lua)
+
+## 历史对照版 v6.2 和 v7.2
+
+以下 CSV 操作与对照测试适用于这两个历史版本。
 
 | 版本 | 源码 | 适用场景 |
 | --- | --- | --- |

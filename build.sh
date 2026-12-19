@@ -2,9 +2,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 case "${1:-}" in
+  6.14) id=62 ;;
   6.2) id=62 ;;
   7.2) id=72 ;;
-  *) echo "Usage: bash build.sh 6.2|7.2 [--check]" >&2; exit 2 ;;
+  *) echo "Usage: bash build.sh 6.2|7.2|6.14 [--check]" >&2; exit 2 ;;
 esac
 commit=250a957b886c43a34bcd17e6a03fae79dcf6e46c
 mkdir -p "$here/build"
@@ -13,11 +14,22 @@ echo "Working directory: $work"
 git -c core.autocrlf=false clone -q --depth 1 --branch v1.0.139 https://github.com/klark231/mhrise-recomp.git "$work/src"
 cd "$work/src"
 test "$(git rev-parse HEAD)" = "$commit" || { echo 'Unexpected upstream revision' >&2; exit 1; }
-git apply "$here/01-touch-and-metrics.patch"
-if [[ "$id" == 72 ]]; then git apply "$here/02-vulkan.patch"; fi
-mkdir -p "$work/test"
-javac --release 11 -encoding UTF-8 -d "$work/test" android/java/io/github/iamwilmar/mhriseport/Metrics.java "$here/CheckMetrics.java"
-java -ea -cp "$work/test" io.github.iamwilmar.mhriseport.CheckMetrics
+if [[ "$1" == 6.14 ]]; then
+  git apply "$here/v6.14/touch.patch"
+  cp "$here/v6.14/touch67.lua" android/assets/
+  mkdir -p "$work/test"
+  # Test the battery arithmetic without loading Android framework classes.
+  sed -n '1p;/^final class PowerSample/,$p' android/java/io/github/iamwilmar/mhriseport/LiveMeter.java > "$work/test/PowerSample.java"
+  javac --release 11 -encoding UTF-8 -d "$work/test" "$work/test/PowerSample.java" "$here/v6.14/MeterCheck.java"
+  java -ea -cp "$work/test" io.github.iamwilmar.mhriseport.MeterCheck
+  (cd "$here" && "${LUA:-lua5.4}" v6.14/test.lua)
+else
+  git apply "$here/01-touch-and-metrics.patch"
+  if [[ "$id" == 72 ]]; then git apply "$here/02-vulkan.patch"; fi
+  mkdir -p "$work/test"
+  javac --release 11 -encoding UTF-8 -d "$work/test" android/java/io/github/iamwilmar/mhriseport/Metrics.java "$here/CheckMetrics.java"
+  java -ea -cp "$work/test" io.github.iamwilmar.mhriseport.CheckMetrics
+fi
 if [[ "${2:-}" == --check ]]; then exit 0; fi
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}"
 bash tools/setup.sh
