@@ -85,7 +85,7 @@ sdk.get_managed_singleton=function() return manager end
 local view=a.get_View
 view.get_Position=Vector3f.new(0,30,7)
 re={on_pre_application_entry=function(_,f) frame=f end}
-dofile("v6.14/touch67.lua")
+dofile("touch/touch67.lua")
 local function run(n) for i=1,n do frame() end end
 for i=1,180 do
  rows[1].pnl_ChatInfoPanel.get_Position.x=180-i

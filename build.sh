@@ -2,10 +2,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 case "${1:-}" in
-  6.14) id=62 ;;
+  6.15) id=62 ;;
   6.2) id=62 ;;
   7.2) id=72 ;;
-  *) echo "Usage: bash build.sh 6.2|7.2|6.14 [--check]" >&2; exit 2 ;;
+  *) echo "Usage: bash build.sh 6.2|7.2|6.15 [--check]" >&2; exit 2 ;;
 esac
 commit=250a957b886c43a34bcd17e6a03fae79dcf6e46c
 mkdir -p "$here/build"
@@ -14,15 +14,17 @@ echo "Working directory: $work"
 git -c core.autocrlf=false clone -q --depth 1 --branch v1.0.139 https://github.com/klark231/mhrise-recomp.git "$work/src"
 cd "$work/src"
 test "$(git rev-parse HEAD)" = "$commit" || { echo 'Unexpected upstream revision' >&2; exit 1; }
-if [[ "$1" == 6.14 ]]; then
-  git apply "$here/v6.14/touch.patch"
-  cp "$here/v6.14/touch67.lua" android/assets/
+if [[ "$1" == 6.15 ]]; then
+  git apply "$here/touch/touch.patch"
+  cp "$here/touch/touch67.lua" android/assets/
+  unzip -p "$here/touch/mhrise-touch-layout-1219.zip" layout.json > android/assets/layout1219.json
+  test -s android/assets/layout1219.json
   mkdir -p "$work/test"
   # Test the battery arithmetic without loading Android framework classes.
   sed -n '1p;/^final class PowerSample/,$p' android/java/io/github/iamwilmar/mhriseport/LiveMeter.java > "$work/test/PowerSample.java"
-  javac --release 11 -encoding UTF-8 -d "$work/test" "$work/test/PowerSample.java" "$here/v6.14/MeterCheck.java"
+  javac --release 11 -encoding UTF-8 -d "$work/test" "$work/test/PowerSample.java" "$here/touch/MeterCheck.java"
   java -ea -cp "$work/test" io.github.iamwilmar.mhriseport.MeterCheck
-  (cd "$here" && "${LUA:-lua5.4}" v6.14/test.lua)
+  (cd "$here" && "${LUA:-lua5.4}" touch/test.lua)
 else
   git apply "$here/01-touch-and-metrics.patch"
   if [[ "$id" == 72 ]]; then git apply "$here/02-vulkan.patch"; fi

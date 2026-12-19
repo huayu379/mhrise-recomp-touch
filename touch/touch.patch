@@ -1,5 +1,5 @@
 diff --git a/android/java/io/github/iamwilmar/mhriseport/Controls.java b/android/java/io/github/iamwilmar/mhriseport/Controls.java
-index bd0295e..8caf7db 100644
+index bd0295e..ab16c8b 100644
 --- a/android/java/io/github/iamwilmar/mhriseport/Controls.java
 +++ b/android/java/io/github/iamwilmar/mhriseport/Controls.java
 @@ -99,6 +99,9 @@ final class Controls {
@@ -12,7 +12,26 @@ index bd0295e..8caf7db 100644
      int touchDeadzone = 8;      // % del radio del stick táctil
      boolean stickPress = true;  // un toque corto en un stick es L3 / R3
      boolean cameraSwipe = true; // dragging on the game (away from the controls) turns the camera
-@@ -197,6 +200,10 @@ final class Controls {
+@@ -144,6 +147,18 @@ final class Controls {
+         images = new java.io.File(context.getFilesDir(), "touch_images");
+         resetLayout();
+         load();
++        // Seed the calibrated controls only on a fresh install. Preserve custom layouts on upgrades.
++        if (!prefs.contains("disposicion")) {
++            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(
++                    context.getAssets().open("layout1219.json"), java.nio.charset.StandardCharsets.UTF_8))) {
++                StringBuilder json = new StringBuilder();
++                for (String line; (line = reader.readLine()) != null;) json.append(line);
++                fromJson(new org.json.JSONObject(json.toString()));
++                save();
++            } catch (java.io.IOException | org.json.JSONException ex) {
++                android.util.Log.w("Touch", "Cannot load bundled controls", ex);
++            }
++        }
+     }
+
+     // Everything shows except the right stick: camera swipe turns the camera instead (Show / hide brings it back)
+@@ -197,6 +212,10 @@ final class Controls {
          size = prefs.getInt("tamano", size);
          vibration = prefs.getInt("vibracion", vibration);
          slide = prefs.getBoolean("deslizar", slide);
@@ -23,7 +42,7 @@ index bd0295e..8caf7db 100644
          touchDeadzone = prefs.getInt("zona_tactil", touchDeadzone);
          stickPress = prefs.getBoolean("toque_stick", stickPress);
          cameraSwipe = prefs.getBoolean("camera_swipe", cameraSwipe);
-@@ -282,6 +289,8 @@ final class Controls {
+@@ -282,6 +301,8 @@ final class Controls {
          }
          SharedPreferences.Editor e = prefs.edit();
          e.putBoolean("tactil", touchOn).putInt("opacidad", opacity).putInt("tamano", size).putInt("vibracion", vibration)
@@ -32,7 +51,7 @@ index bd0295e..8caf7db 100644
                  .putBoolean("deslizar", slide).putInt("zona_tactil", touchDeadzone).putBoolean("toque_stick", stickPress)
                  .putInt("zona_mando", padDeadzone).putInt("gatillo", trigger).putInt("stick_derecho", rightAxes)
                  .putBoolean("camera_swipe", cameraSwipe).putInt("swipe_speed", swipeSpeed).putBoolean("grid", grid)
-@@ -329,6 +338,8 @@ final class Controls {
+@@ -329,6 +350,8 @@ final class Controls {
      org.json.JSONObject toJson() throws org.json.JSONException {
          org.json.JSONObject o = new org.json.JSONObject();
          o.put("format", "mhrise-touch-layout").put("version", 1);
@@ -41,7 +60,7 @@ index bd0295e..8caf7db 100644
          o.put("opacity", opacity).put("size", size).put("slide", slide).put("stickPress", stickPress)
                  .put("cameraSwipe", cameraSwipe).put("swipeSpeed", swipeSpeed).put("touchDeadzone", touchDeadzone);
          org.json.JSONObject controls = new org.json.JSONObject();
-@@ -364,6 +375,10 @@ final class Controls {
+@@ -364,6 +387,10 @@ final class Controls {
          stickPress = o.optBoolean("stickPress", stickPress);
          cameraSwipe = o.optBoolean("cameraSwipe", cameraSwipe);
          swipeSpeed = clampInt(o.optInt("swipeSpeed", swipeSpeed), 25, 500);
@@ -1137,14 +1156,14 @@ index 599edbd..aea753b 100644
 
  // Registro de ritmo (siempre, sin <datos>/verbose_log): cada 10 s, si hubo algún frame de más de 40 ms (por debajo de 30 fps,
 diff --git a/tools/build_apk.sh b/tools/build_apk.sh
-index cc64d03..6c4692d 100755
+index cc64d03..635e09d 100755
 --- a/tools/build_apk.sh
 +++ b/tools/build_apk.sh
 @@ -64,6 +64,7 @@ python3 "$ROOT/tools/apk_notices.py" "$STAGE/assets/licenses" "${NOTICE_ARGS[@]}
  # How the app knows it has the Lua runtime (GameActivity.luaBuild)
  if [ "$LUA_LAB" = 1 ]; then echo 1 > "$STAGE/assets/lua_build"; fi
  # The Citrus curves for Steam saves (SaveData.java)
-+cp "$ROOT/android/assets/touch67.lua" "$STAGE/assets/"
++cp "$ROOT/android/assets/touch67.lua" "$ROOT/android/assets/layout1219.json" "$STAGE/assets/"
  cp "$ROOT/android/assets/citrus_curves.bin" "$STAGE/assets/"
  "$BT/aapt2" compile --dir "$ROOT/android/res" -o "$STAGE/res.zip"
  MANIFEST="$ROOT/android/AndroidManifest.xml" RENAME=()
@@ -1153,8 +1172,8 @@ index cc64d03..6c4692d 100755
  VERSION_ARGS=()
  if [[ "${VERSION:-}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
 -  CODE=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-+  CODE=1000175
-+  VERSION=1.0.139-touch6.14
++  CODE=1000176
++  VERSION=1.0.139-touch6.15
    VERSION_ARGS=(--version-name "$VERSION" --version-code "$CODE" --replace-version)
  fi
  "$BT/aapt2" link --manifest "$MANIFEST" -I "$JAR" -R "$STAGE/res.zip" --auto-add-overlay \
