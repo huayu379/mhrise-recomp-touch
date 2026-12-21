@@ -1562,6 +1562,103 @@ local menu80=(function()
         return {active=active,facility=facility}
     end)()
 
+    -- Read the live key legend on tap only. Unknown text never triggers confirmation.
+    local hints=(function()
+        local keys={A="A",B="B",X="X",Y="Y",L="l",R="r",ZL="z",ZR="t",
+            L3="i",R3="j",LS="i",RS="j",PLUS="p",MINUS="m",["+"]="p",["-"]="m",
+            ["Ⓐ"]="A",["Ⓑ"]="B",["Ⓧ"]="X",["Ⓨ"]="Y",["−"]="m"}
+        local labels={["确定"]="A",["确认"]="A",["选择"]="A",["决定"]="A",
+            ["返回"]="B",["取消"]="B",["关闭"]="B",["子菜单"]="Y",
+            ["整理"]="m",["全部补充"]="X",["切换武器显示"]="X"}
+        local function decode(raw)
+            local token=raw:match("^%s*<([^>]+)>")
+            if token then
+                local id=token:upper():match("([A-Z]+%d*)[%s\"']*$")
+                if keys[id] then return keys[id] end
+            end
+            local text=raw:gsub("<.->",""):gsub("^%s+",""):gsub("%s+$","")
+            local id=text:match("^%[([A-Z]+%d*)%]") or text:match("^([A-Z]+%d*)[^A-Za-z0-9]") or text
+            if keys[id] then return keys[id] end
+            for symbol,k in pairs(keys) do
+                if #symbol>2 and text:sub(1,#symbol)==symbol then return k end
+            end
+            return labels[text] or labels[text:gsub("^[\238\239][\128-\191][\128-\191]%s*","")]
+        end
+        -- Some layouts draw several prompts with one Text control. Split at
+        -- button markers and apportion its measured width by visible glyphs.
+        local function lineKey(raw,offset,width)
+            local parts={}
+            local marked=raw:gsub("<([^>]+)>",function(tag)
+                if tag:upper():find("ICON") or tag:upper():find("BUTTON") then return "|<"..tag..">" end
+                return ""
+            end):gsub("([\238\239][\128-\191][\128-\191])","|%1")
+            marked=(" "..marked):gsub("(%s+)(%[?[ABXY]%]?%s+)","%1|%2")
+            local total=0
+            for part in marked:gmatch("[^|]+") do
+                if part:find("%S") then
+                    local clean=part:gsub("<.->","●"):gsub("%s+$","")
+                    local count=0
+                    for _ in clean:gmatch("[^\128-\191]") do count=count+1 end
+                    total=total+count+1
+                    parts[#parts+1]={right=total,key=decode(part)}
+                end
+            end
+            if #parts<=1 then
+                if width<540 then return decode(raw) end
+                return
+            end
+            for _,part in ipairs(parts) do
+                if offset*total<=part.right*width then return part.key end
+            end
+        end
+        local function listControl(gm)
+            local w=property(gm,"refGuiCommonKeyAssign")
+            local l=get(w,"_KeyAssignList")
+            if visible(l) and call(w,"isOpen")~=false then return l end
+        end
+        local function lookup(x,y)
+            if y<900 then return end
+            local root=listControl(sdk.get_managed_singleton("snow.gui.GuiManager"))
+            if not root then return end
+            local best,score,found=nil,math.huge,false
+            local budget=96
+            local function visit(o,depth)
+                if not o or depth>7 or budget<=0 then return end
+                budget=budget-1
+                if call(o,"get_ActualVisible")==false or call(o,"get_Visible")==false then return end
+                local raw=call(o,"get_Message")
+                if type(raw)=="string" and raw~="" then
+                    local pos=call(o,"get_GlobalPosition")
+                    local size=call(o,"get_DisplaySize") or call(o,"get_Size")
+                    if pos and size then
+                        local cp=tonumber(call(o,"get_ControlPoint")) or 5
+                        local scale=call(o,"get_GlobalScale")
+                        local w,h=size.w*(scale and scale.x or 1),size.h*(scale and scale.y or 1)
+                        local cx=pos.x+(1-cp%4)*w/2
+                        local cy=pos.y+(1-math.floor(cp/4))*h/2
+                        if cy>=900 and cy<=1080 and w>0 and h>0 and h<=75 then
+                            found=true
+                            local dx,dy=x-cx,y-cy
+                            local distance=dx*dx+4*dy*dy
+                            if dx>=-w/2-34 and dx<=w/2+8 and math.abs(dy)<=24 and distance<score then
+                                best=call(o,"get_Enabled")~=false and lineKey(raw,dx+w/2,w) or nil
+                                score=distance
+                            end
+                        end
+                    end
+                end
+                local child=call(o,"get_Child")
+                while child and budget>0 and depth<7 do
+                    visit(child,depth+1)
+                    child=call(child,"get_Next")
+                end
+            end
+            visit(root,0)
+            return best,found
+        end
+        return {lookup=lookup,list=listControl}
+    end)()
+
     local function current()
         if not startup88 and obj("GuiTitleMenu") then startupState(true) end
         local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
@@ -1608,6 +1705,11 @@ local menu80=(function()
                 m.window=w.o
             end
             if ok and (m or blocked) then return inventory.facility(m,w.o) end
+        end
+        -- Detail pages may have a native legend but no active list. Never use the
+        -- legend alone as evidence of a menu during gameplay.
+        if open[1] and hints.list(gm) and call(gm,"isOpenKeyAssign")==true then
+            return {k=12,key="legend/"..open[1].a[1].."/"..open[1].at}
         end
     end
 
@@ -1933,6 +2035,14 @@ local menu80=(function()
     local footers={[1]=ab,[2]=ab,[10]={ab[1],ab[2],{1570,"Y"}},[12]=ab}
     local function navigation(m,p,prev)
         local x,y=p.x,p.y
+        if not m.slots and not m.panes and (m.k==12 or not footers[m.k]) and not startup88 and y>=900 then
+            local ok,action,hasLegend=pcall(hints.lookup,x,y)
+            if ok and action then commit(p.ticket,action);return true end
+            if y>=1008 and y<=1080 and x>=1680 and x<=1910 then
+                if not hasLegend then commit(p.ticket,x<1786 and "A" or "B") end
+                return true
+            end
+        end
         if m.panes then
             if y>=881 and y<=929 and x>=1437 and x<=1661 then
                 p.boxAction=x<1548 and "l" or "r"
