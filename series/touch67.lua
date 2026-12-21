@@ -760,7 +760,7 @@ local menu80=(function()
                 node=call(node,"get_Next")
             end
         end
-        local best,score
+        local best,score,slots,byIndex=nil,nil,{},{}
         for i=1,math.min(48,#items) do
             local item=items[i]
             if visible(item) then
@@ -781,10 +781,15 @@ local menu80=(function()
                         dy=y-p[3]-p[4]*math.floor((i-1)/columns)
                     end
                 end
+                local id=addr(item)
+                if dx and id then
+                    slots[id]={id=id,x=x-dx,y=y-dy}
+                    byIndex[idx]=slots[id]
+                end
                 if dx and math.abs(dx)<=rx and math.abs(dy)<=ry then
                     local d=(dx/rx)^2+(dy/ry)^2
                     if not score or d<score then
-                        best={item=item,id=addr(item),index=idx,slot=i-1};score=d
+                        best={item=item,id=addr(item),index=idx,x=x-dx,y=y-dy,slots=slots,byIndex=byIndex};score=d
                     end
                 end
             end
@@ -792,46 +797,64 @@ local menu80=(function()
         if best and best.id and call(best.item,"get_Enabled")~=false and call(best.item,"get_CanSelect")~=false then return best end
     end
     local key,epoch,last,armed,pending,output,lock="",0,"",nil,nil,"",0
-    local function selected(m,t)
+    local serial=0
+    local function send(p,button)
+        serial=serial+1
+        fs.write("menu81key.txt",table.concat({epoch,p.ticket,serial,button}," "))
+    end
+    local function focus(m,p)
         local item=call(m.l,"get_SelectedItem")
-        return item and addr(item)==t.id and call(item,"get_ListIndex")==t.index
+        local id=addr(item)
+        if id and p.slots[id] then return p.slots[id] end
+        local i=tonumber(call(m.l,"get_CursorIndex"))
+        if i and i>=0 then return p.byIndex[i] end
     end
     local function handle(m,raw)
         local ticket,g,x,y=raw:match("^(%d+) (%d+) (%d+) (%d+)$")
-        if not ticket or tonumber(g)~=epoch or frame<lock then return end
+        if not ticket or tonumber(g)~=epoch then return end
         pending=nil
+        if frame<lock then return end
         local t=hit(m,tonumber(x),tonumber(y))
-        if not t then armed=nil;pending=nil;return end
-        local again=armed and armed.id==t.id and armed.index==t.index and selected(m,t)
+        if not t then armed=nil;return end
+        local f=focus(m,t)
+        local again=armed and f and f.id==t.id and armed.id==t.id and armed.index==t.index
         armed=nil
-        if not selected(m,t) then
-            local ok=pcall(function() m.l:call("selectItem",t.item) end)
-            if not ok and t.index>=0 and t.index<(tonumber(call(m.l,"get_ItemCount")) or 0) then
-                call(m.l,"setSelectedIndex",t.index,true)
-            end
-        end
-        pending={t=t,at=frame,confirm=again or m.k==2 or m.k==3 or m.k==4}
+        pending={t=t,ticket=ticket,at=frame,seen={},confirm=again or m.k==2 or m.k==3 or m.k==4}
     end
     local function verify(m)
-        if not pending then return end
-        local t,age=pending.t,frame-pending.at
-        if age<1 then return end
-        if age>10 or not visible(t.item) or call(t.item,"get_ListIndex")~=t.index then pending=nil;return end
-        if not selected(m,t) then
-            if age>=2 and not pending.retried then
-                pending.retried=true
-                local count=tonumber(call(m.l,"get_ItemCount"))
-                if count and t.index>=0 and t.index<count then call(m.l,"setCursorIndex",t.index,true) end
+        local p=pending
+        if not p then return end
+        local t=p.t
+        if frame-p.at>105 or not visible(t.item) or call(t.item,"get_ListIndex")~=t.index
+          or call(t.item,"get_Enabled")==false or call(t.item,"get_CanSelect")==false then pending=nil;return end
+        local f=focus(m,t)
+        if not f then return end
+        if f.id==p.waiting then
+            if frame-p.sent>22 then pending=nil end
+            return
+        end
+        if f.id~=p.candidate then p.candidate=f.id;p.since=frame;return end
+        if frame-p.since<1 then return end
+        if f.id==t.id then
+            pending=nil
+            if p.confirm and (m.k==2 or m.k==3 or m.k==4 or call(t.item,"get_CanDecide")~=false) then
+                lock=frame+8
+                send(p,1)
+            else
+                armed={id=t.id,index=t.index}
             end
             return
         end
-        if pending.confirm and call(t.item,"get_CanSelect")~=false and call(t.item,"get_CanDecide")==true and call(t.item,"get_Enabled")~=false then
-            lock=frame+6
-            pending=nil
-            call(t.item,"decide")
+        if p.seen[f.id] then pending=nil;return end
+        p.seen[f.id]=true
+        local direction
+        if m.k==4 and math.abs(t.x-f.x)>130 then
+            direction=t.x>f.x and 16384 or 4096
         else
-            armed=t;pending=nil
+            direction=t.y>f.y and 32768 or 8192
         end
+        p.waiting=f.id;p.sent=frame
+        send(p,direction)
     end
     return function()
         if frame%36==2 then pcall(findMenus) end
