@@ -675,17 +675,53 @@ local menu80=(function()
         end,function(r) return r end)
     end
     for k in pairs(names) do pcall(installMenu,k,k=="c" and "updateInput" or "lateUpdate") end
+    local extra={
+        {"GuiStartMenu","snow.gui.fsm.startmenu.GuiStartMenu","_ScrLSubWindowList _MenuList _IconMenuList",true},
+        {"GuiQuestMapDetailWindow","snow.gui.GuiQuestMapDetailWindow","MapFastTravelList MapBossList MapIconCategorySquareList",true},
+        {"GuiLobbyHudMapWindow","snow.gui.GuiLobbyHudMapWindow","_FacilityCommonMenuCtrl._TopSubMenuList _FacilityCommonMenuCtrl._TopMenuList",true},
+        {"GuiKitchen_BBQ","snow.gui.GuiKitchen_BBQ","_scrL_Item",true},
+        {"GuiKitchen","snow.gui.fsm.kitchen.GuiKitchen","_ScrLMysetList _ScrGDangoMenuList _KitchenFacilityCommonMenu._TopSubMenuList _KitchenFacilityCommonMenu._TopMenuList",true},
+        {"GuiItemShop","snow.gui.fsm.itemshop.GuiItemShop","_BuyWindow._ScrLItemList _FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",true},
+        {"GuiPointShop","snow.gui.fsm.pointshop.GuiPointShop","_BuyWindow._ScrLItemList _FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",true},
+        {"GuiQuestCounterMR","snow.gui.GuiQuestCounterMR","_scrL_QuestTypeList",true},
+        {"GuiQuestBoard","snow.gui.GuiQuestBoard","_scrL_QuestBoard",true},
+        {"GuiOptionWindow","snow.gui.GuiOptionWindow","_scrL_MainOption _scrL_InitOption <_TopMenu>k__BackingField._TopSubMenuList <_TopMenu>k__BackingField._TopMenuList",false},
+        {"GuiTradeCenter","snow.gui.GuiTradeCenter","_scrL_TradeList _FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList",true},
+        {"GuiRoomService","snow.gui.fsm.roomservice.GuiRoomService","_scrL_ChangeBGMList _scrL_BGMList scrL_AntiqueItemList _FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",false},
+        {"GuiOtomoSmithy","snow.gui.fsm.otomosmithy.GuiOtomoSmithy","_ScrLOtomoSmithyEquipMakeSeriesEquipList _ScrLOtomoSmithyEquipMakeSeriesList _ScrLOtomoSmithyOtomoList _OtomoSmithyFacilityCommonMenu._TopSubMenuList _OtomoSmithyFacilityCommonMenu._TopMenuList",true},
+        {"GuiOtomoHire","snow.gui.fsm.otomohire.GuiOtomoHire","_OtomoHireFacilityCommonMenu._TopSubMenuList _OtomoHireFacilityCommonMenu._TopMenuList",true},
+        {"GuiSideQuestRequestMenu","snow.gui.GuiSideQuestRequestMenu","_FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList _FacilityCommonMenuSecond._TopSubMenuList _FacilityCommonMenuSecond._TopMenuList",true},
+        {"GuiOtomoParkGuide","snow.gui.GuiOtomoParkGuide","_FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList",true},
+        {"GuiOtomoSpyUnitTitleMenu","snow.gui.fsm.otomospy.GuiOtomoSpyUnitTitleMenu","_FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",true},
+        {"GuiOtomoBoard","snow.gui.fsm.otomoboard.GuiOtomoBoard","_OtomoBoardFacilityCommonMenu._TopSubMenuList _OtomoBoardFacilityCommonMenu._TopMenuList",true},
+        {"GuiItemBoxMenu","snow.gui.fsm.itembox.GuiItemBoxMenu","_FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",true},
+        {"GuiPostMan","snow.gui.fsm.postman.GuiPostMan","_TopMenuCtl._TopSubMenuList _TopMenuCtl._TopMenuList _FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList",true},
+        {"GuiMysteryLabo","snow.gui.labo.GuiMysteryLabo","_TopMenuCtl._TopSubMenuList _TopMenuCtl._TopMenuList",true},
+        {"GuiTrainingCounter","snow.gui.fsm.trainingcounter.GuiTrainingCounter","_FacilitycCommonMenu._TopSubMenuList _FacilitycCommonMenu._TopMenuList",true},
+        {"GuiKitchenTable","snow.gui.fsm.kitchen.GuiKitchenTable","_KitchenTableFacilityCommonMenu._TopSubMenuList _KitchenTableFacilityCommonMenu._TopMenuList",true},
+        {"GuiHyakuryuItemShop","snow.gui.fsm.hyakuryuitemshop.GuiHyakuryuItemShop","_FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList",true},
+        {"GuiCamp","snow.gui.fsm.camp.GuiCamp","_CampFacilityCommonMenu._TopSubMenuList _CampFacilityCommonMenu._TopMenuList",true},
+    }
+    for _,a in ipairs(extra) do
+        names[a[1]]=a[2]
+        if a[4] then pcall(installMenu,a[1],"lateUpdate") end
+    end
+    local scan=0
     local function findMenus()
-        discovered={}
+        scan=scan%#extra+1
         local sm=sdk.get_native_singleton("via.SceneManager")
         local scene=sdk.call_native_func(sm,sdk.find_type_definition("via.SceneManager"),"get_CurrentScene")
-        for k,n in pairs(names) do
+        for _,k in ipairs({extra[scan][1],"q","s","c"}) do
+            if k==extra[scan][1] or frame%36==2 then
+            discovered[k]=nil
+            local n=names[k]
             pcall(function()
                 local comps=scene:call("findComponents(System.Type)",sdk.typeof(n))
                 for _,o in ipairs(comps:get_elements()) do
                     if call(o,"isOpen")==true then discovered[k]=o; break end
                 end
             end)
+            end
         end
     end
     local function obj(k)
@@ -708,20 +744,23 @@ local menu80=(function()
     local function list(o,n,k)
         local l=get(o,n)
         if not visible(l) then return end
-        local focus=call(l,"get_SelectedItem")
         local count=call(l,"get_ItemCount")
         if type(count)=="number" and count<=0 then return end
-        if not focus and not tonumber(call(l,"get_CursorIndex")) then return end
-        return {l=l,k=k,key=k..":"..tostring(addr(l))..":"..tostring(call(l,"get_ScrollIndex") or 0)
-            ..":"..tostring(type(count)=="number" and count or 0)}
+        if not call(l,"get_SelectedItem") and not tonumber(call(l,"get_CursorIndex")) then return end
+        return {l=l,k=k,key=k..":"..n..":"..tostring(addr(l))..":"..tostring(count or 0)}
+    end
+    local function menus(o,fields)
+        for field in fields:gmatch("%S+") do
+            local root,leaf=field:match("^([^.]+)%.(.+)$")
+            local m
+            if root then m=list(get(o,root),leaf,6) else m=list(o,field,6) end
+            if m then return m end
+        end
     end
     local function current()
         local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
         local dialog=gm and call(gm,"get_refGuiCommonDialogWindow")
-        if dialog and call(dialog,"isOpen")==true then
-            -- Never pass a tap through a dialog, even if it has no selectable list.
-            return list(dialog,"_DialogList",5)
-        end
+        if dialog and call(dialog,"isOpen")==true then return list(dialog,"_DialogList",5) end
         local c=obj("c") or (gm and call(gm,"get_refGuiCommonSelectWindow"))
         if c and call(c,"isOpen")~=false then
             local entry=list(c,"_scrL_ChoiceList",5)
@@ -729,18 +768,31 @@ local menu80=(function()
         end
         local s=obj("s")
         if s then
-            local w=get(s,"_WeaponSubMenu")
-            local grid=list(w,"_TopMenuGridList",4)
+            local grid=list(get(s,"_WeaponSubMenu"),"_TopMenuGridList",4)
             if grid then return grid end
-            if visible(get(s,"_pnl_EquipTree")) then return end
+            local sub=menus(s,"_scr_SubArmorCreateSubMenuList _scrG_SameEquipList")
+            if sub then return sub end
+            if visible(get(s,"_pnl_EquipTree")) then
+                return {k=6,key="tree:"..tostring(addr(s)),tree=s}
+            end
             local m=get(s,"_FacilityCommonMenu")
-            local entry=list(m,"_TopSubMenuList",6) or list(m,"_TopMenuList",3)
+            local entry=menus(s,"_scrL_WeaponList _scrL_ArmorList _scrL_EquipTypeList")
+                or list(m,"_TopSubMenuList",6) or list(m,"_TopMenuList",3)
             if entry then return entry end
         end
         local q=obj("q")
         if q then
-            return list(q,"_scrL_SubWindow_List",6) or list(q,"_scrL_QuestList",1)
-                or list(q,"_scrL_QuestTypeList2",2) or list(q,"_scrL_QuestTypeList",2)
+            local entry=list(q,"_scrL_SubWindow_List",6) or list(q,"_scrL_ConditionSetting",6)
+                or list(q,"_scrL_QuestList",1) or list(q,"_scrL_QuestTypeList2",2) or list(q,"_scrL_QuestTypeList",2)
+            if entry then return entry end
+        end
+        for _,a in ipairs(extra) do
+            local o=obj(a[1])
+            if o then
+                if (a[1]=="GuiItemShop" or a[1]=="GuiPointShop") and visible(get(o,"_ItemNumSelectWindowPanel")) then return end
+                local entry=menus(o,a[3])
+                if entry then return entry end
+            end
         end
     end
     -- Reference boxes for the standard counter and smithy, only used when the item has no measurable art.
@@ -769,7 +821,7 @@ local menu80=(function()
                 pcall(bounds,item,0,b)
                 local w,h=b[3]-b[1],b[4]-b[2]
                 local dx,dy,rx,ry
-                if b.pictures and w>=55 and w<=1400 and h>=14 and h<=140 then
+                if b.pictures and w>=24 and w<=1400 and h>=14 and h<=190 then
                     dx,dy=x-(b[1]+b[3])/2,y-(b[2]+b[4])/2
                     rx,ry=w/2+6,math.max(23,h/2+4)
                 else
@@ -783,7 +835,7 @@ local menu80=(function()
                 end
                 local id=addr(item)
                 if dx and id then
-                    slots[id]={id=id,x=x-dx,y=y-dy}
+                    slots[id]={id=id,x=x-dx,y=y-dy,index=idx,skip=call(item,"get_CanSelect")==false}
                     byIndex[idx]=slots[id]
                 end
                 if dx and math.abs(dx)<=rx and math.abs(dy)<=ry then
@@ -796,81 +848,144 @@ local menu80=(function()
         end
         if best and best.id and call(best.item,"get_Enabled")~=false and call(best.item,"get_CanSelect")~=false then return best end
     end
-    local key,epoch,last,armed,pending,output,lock="",0,"",nil,nil,"",0
-    local serial=0
-    local function send(p,button)
+    local key,epoch,last,armed,output,lock,serial="",0,"",nil,"",0,0
+    local function send(ticket,path)
+        if #path==0 or #path>24 then return end
         serial=serial+1
-        fs.write("menu81key.txt",table.concat({epoch,p.ticket,serial,button}," "))
+        fs.write("menu81key.txt",table.concat({epoch,ticket,serial,path.."!"}," "))
     end
-    local function focus(m,p)
-        local item=call(m.l,"get_SelectedItem")
-        local id=addr(item)
-        if id and p.slots[id] then return p.slots[id] end
+    local function focus(m,t)
+        local selected=t.slots[addr(call(m.l,"get_SelectedItem"))]
         local i=tonumber(call(m.l,"get_CursorIndex"))
-        if i and i>=0 then return p.byIndex[i] end
+        if m.k==1 then
+            local ok,mgr=pcall(sdk.get_managed_singleton,"snow.gui.fsm.questcounter.GuiQuestCounterFsmManager")
+            local cursor=ok and mgr and call(mgr,"get_QuestMenuCursor")
+            local idx=cursor and tonumber(call(cursor,"get_index"))
+            if idx and t.byIndex[idx] then return t.byIndex[idx] end
+        end
+        return t.byIndex[i] or selected
+    end
+    -- Sort by rendered rows, so a horizontal menu, a list and a grid share the same routing.
+    local function route(t,f)
+        local items,rows={},{}
+        for _,v in pairs(t.slots) do items[#items+1]=v end
+        table.sort(items,function(a,b) return a.y<b.y end)
+        for _,v in ipairs(items) do
+            local row=rows[#rows]
+            if not row or v.y-row.y>20 then row={y=v.y};rows[#rows+1]=row end
+            row[#row+1]=v
+            v.r=#rows
+        end
+        for _,row in ipairs(rows) do
+            table.sort(row,function(a,b) return a.x<b.x end)
+            for i,v in ipairs(row) do v.c=i end
+        end
+        local dest=t.slots[t.id]
+        local dx,dy=dest.c-f.c,dest.r-f.r
+        local h=string.rep(dx>0 and "R" or "L",math.abs(dx))
+        local v=string.rep(dy>0 and "D" or "U",math.abs(dy))
+        if #rows[f.r]==1 and #rows[dest.r]==1 then
+            local n=0
+            for i=math.min(f.r,dest.r)+1,math.max(f.r,dest.r)-1 do
+                if #rows[i]==1 and rows[i][1].skip then n=n+1 end
+            end
+            v=v:sub(1,#v-n)
+        end
+        if dest.c>#rows[f.r] then return v..h end
+        return h..v
+    end
+    local function treeRoute(s,x,y)
+        local function cell(a,b)
+            local i,j=math.floor((a-391)/79+0.5),math.floor((b-257)/76+0.5)
+            if i<0 or i>6 or j<0 or j>8 then return end
+            return i,j
+        end
+        local tx,ty=cell(x,y)
+        if not tx then return end
+        local ctl=get(s,"_ControlEquipTreeFreeCursor")
+        local p=call(ctl,"get_GlobalPosition")
+        local cx,cy
+        if p and visible(ctl) then cx,cy=cell(p.x,p.y) end
+        if not cx then
+            local ok,mgr=pcall(sdk.get_managed_singleton,"snow.gui.fsm.smithy.GuiSmithyFsmManager")
+            local cur=ok and mgr and call(mgr,"get_WeaponTreeListCursor")
+            local idx=cur and call(cur,"get_index")
+            local lo=get(s,"EquipTreeViewIndexRangeMin")
+            if not idx or not lo then return end
+            cx,cy=idx.x-lo.x,idx.y-lo.y
+            if cx<0 or cy<0 or cx>6 or cy>8 then return end
+        end
+        local dx,dy=tx-cx,ty-cy
+        local lo=get(s,"EquipTreeViewIndexRangeMin")
+        local id=(tx+(lo and lo.x or 0)).."/"..(ty+(lo and lo.y or 0))
+        return id,string.rep(dx>0 and "R" or "L",math.abs(dx))..string.rep(dy>0 and "D" or "U",math.abs(dy))
+    end
+    -- One bounded correction after the Android key sequence has been released.
+    -- Require forward progress on the same list, never generate an A here.
+    local retry
+    local function checkArrival(m)
+        local r=retry
+        if not r then return end
+        if frame-r.at>140 then retry=nil;return end
+        if not r.done then
+            if frame%3==0 and fs.read("menu82done.txt")==r.msg then r.done=frame end
+            return
+        end
+        if frame-r.done<4 then return end
+        retry=nil
+        local t=hit(m,r.x,r.y)
+        if not t or t.id~=r.id or t.index~=r.index then return end
+        local f=focus(m,t)
+        if not f or f.id==t.id then return end
+        local rest=route(t,f)
+        if #rest>0 and #rest<#r.path and r.path:sub(-#rest)==rest then send(r.ticket,rest) end
     end
     local function handle(m,raw)
+        retry=nil
         local ticket,g,x,y=raw:match("^(%d+) (%d+) (%d+) (%d+)$")
         if not ticket or tonumber(g)~=epoch then return end
-        pending=nil
-        if frame<lock then return end
-        local t=hit(m,tonumber(x),tonumber(y))
-        if not t then armed=nil;return end
-        local f=focus(m,t)
-        local again=armed and f and f.id==t.id and armed.id==t.id and armed.index==t.index
+        local prev=armed
         armed=nil
-        pending={t=t,ticket=ticket,at=frame,seen={},confirm=again or m.k==2 or m.k==3 or m.k==4}
-    end
-    local function verify(m)
-        local p=pending
-        if not p then return end
-        local t=p.t
-        if frame-p.at>105 or not visible(t.item) or call(t.item,"get_ListIndex")~=t.index
-          or call(t.item,"get_Enabled")==false or call(t.item,"get_CanSelect")==false then pending=nil;return end
-        local f=focus(m,t)
-        if not f then return end
-        if f.id==p.waiting then
-            if frame-p.sent>22 then pending=nil end
-            return
-        end
-        if f.id~=p.candidate then p.candidate=f.id;p.since=frame;return end
-        if frame-p.since<1 then return end
-        if f.id==t.id then
-            pending=nil
-            if p.confirm and (m.k==2 or m.k==3 or m.k==4 or call(t.item,"get_CanDecide")~=false) then
-                lock=frame+8
-                send(p,1)
-            else
-                armed={id=t.id,index=t.index}
-            end
-            return
-        end
-        if p.seen[f.id] then pending=nil;return end
-        p.seen[f.id]=true
-        local direction
-        if m.k==4 and math.abs(t.x-f.x)>130 then
-            direction=t.x>f.x and 16384 or 4096
+        if frame<lock then return end
+        ticket,x,y=tonumber(ticket),tonumber(x),tonumber(y)
+        local id,path,t
+        if m.tree then
+            id,path=treeRoute(m.tree,x,y)
         else
-            direction=t.y>f.y and 32768 or 8192
+            t=hit(m,x,y)
+            if not t then return end
+            local f=focus(m,t)
+            if not f then return end
+            id=tostring(t.id).."/"..t.index
+            path=route(t,f)
+            if path=="" and (f.id~=t.id or call(t.item,"get_CanDecide")==false) then return end
         end
-        p.waiting=f.id;p.sent=frame
-        send(p,direction)
+        if not id then return end
+        if path=="" and prev and prev.id==id and ticket==prev.ticket+1 then
+            lock=frame+8
+            send(ticket,"A")
+        else
+            armed={id=id,ticket=ticket}
+            send(ticket,path)
+            if t and #path>1 and #path<=24 then
+                retry={at=frame,ticket=ticket,x=x,y=y,id=t.id,index=t.index,path=path,
+                    msg=epoch.." "..ticket.." "..serial.."!"}
+            end
+        end
     end
     return function()
-        if frame%36==2 then pcall(findMenus) end
+        if frame%6==2 then pcall(findMenus) end
         if frame%3~=0 and key=="" then return end
         local ok,m=pcall(current)
         if not ok then m=nil end
         local new=m and m.key or ""
-        if new~=key then
-            key=new;epoch=epoch+1;armed=nil;pending=nil
-        end
+        if new~=key then key=new;epoch=epoch+1;armed=nil;retry=nil;lock=0 end
         local state=m and (epoch.." "..m.k) or "0 0"
-        if state~=output or (m and frame%30==0) then fs.write("menu80.txt",state);output=state end
+        if state~=output or (m and frame%12==0) then fs.write("menu80.txt",state);output=state end
         if not m then return end
         local raw=fs.read("menu80tap.txt")
         if raw and raw~=last then last=raw;handle(m,raw) end
-        verify(m)
+        checkArrival(m)
     end
 end)()
 
