@@ -747,7 +747,7 @@ local menu80=(function()
         local count=call(l,"get_ItemCount")
         if type(count)=="number" and count<=0 then return end
         if not call(l,"get_SelectedItem") and not tonumber(call(l,"get_CursorIndex")) then return end
-        return {l=l,k=k,key=k..":"..n..":"..tostring(addr(l))..":"..tostring(count or 0)}
+        return {l=l,k=k,key=k..":"..n..":"..tostring(addr(l))..":"..tostring(tonumber(count) or 0)}
     end
     local function menus(o,fields)
         for field in fields:gmatch("%S+") do
@@ -757,6 +757,105 @@ local menu80=(function()
             if m then return m end
         end
     end
+    -- Viewport coordinates in the game's 1920x1080 UI. Each line describes
+    -- the first center, pitch, columns and rows. A highlight may slide sideways.
+    local layouts={
+        quests={x=455,y=296,w=848,h=72,cols=1,rows=8},
+        counter={x=274,y=214,w=472,h=65,cols=1,rows=9},
+        smith={x=244,y=203,w=384,h=64,cols=1,rows=10},
+        weapons={x=675,y=203,w=390,h=64,cols=2,rows=7},
+        tree={x=391,y=257,w=79,h=76,cols=7,rows=9}
+    }
+    local function cell(g,x,y)
+        local c=math.floor((x-g.x)/g.w+0.5)
+        local r=math.floor((y-g.y)/g.h+0.5)
+        if c>=0 and c<g.cols and r>=0 and r<g.rows then return r*g.cols+c end
+    end
+    local function number(v)
+        if type(v)=="number" then return v end
+        if v then return tonumber((get(v,"value__"))) end
+    end
+    local fallback={}
+    local function manager(name)
+        local full="snow.gui.fsm."..name
+        local ok,m=pcall(sdk.get_managed_singleton,full)
+        if ok and m then return m end
+        -- Some builds expose the FSM only as a scene component.
+        local entry=fallback[name]
+        if not entry or frame-entry.at>=30 or frame-entry.used>4 then
+            entry={at=frame}
+            fallback[name]=entry
+            pcall(function()
+                local sm=sdk.get_native_singleton("via.SceneManager")
+                local scene=sdk.call_native_func(sm,sdk.find_type_definition("via.SceneManager"),"get_CurrentScene")
+                local comps=scene:call("findComponents(System.Type)",sdk.typeof(full))
+                for _,o in ipairs(comps:get_elements()) do
+                    if type_name(o)==full then entry.o=o;break end
+                end
+            end)
+        end
+        entry.used=frame
+        return entry.o
+    end
+    local function property(o,n)
+        if not o then return nil end
+        local v=call(o,"get_"..n)
+        if v~=nil then return v end
+        return (get(o,"<"..n..">k__BackingField"))
+    end
+    local function screen(k,layout,l,cur,state)
+        local g=layouts[layout]
+        local page=property(cur,"pageCursor")
+        local no=page and number(property(page,"pageNo"))
+        local n=cur and number(call(cur,"getUseListItemNum"))
+        if not n or n<1 then n=l and tonumber(call(l,"get_ItemCount")) end
+        if not n or n<1 or g.cols>1 then n=g.cols*g.rows end
+        n=math.min(n,g.cols*g.rows)
+        -- Never stringify managed structs (ScrollGrid.ItemCount is a Uint2).
+        local id=table.concat({layout,state or -1,no or 0,n},":")
+        return {k=k,g=g,l=l,cur=cur,n=n,key=id,tree=layout=="tree"}
+    end
+    local qCursors={[0]="TopMenuCursor",[1]="LevelMenuCursor",[2]="RankMenuCursor",[3]="QuestMenuCursor"}
+    local function counter(q)
+        local mgr=manager("questcounter.GuiQuestCounterFsmManager")
+        local state=number(property(mgr,"QuestCounterState"))
+        if visible(get(q,"_pnl_Setting_SubWindow")) then return list(q,"_scrL_SubWindow_List",6) end
+        if visible(get(q,"_pnl_Setting_MainWindow")) then return list(q,"_scrL_ConditionSetting",6) end
+        if visible(get(q,"_ItemNumSelectWindowPanel")) or visible(get(q,"_LevelControlNumSelectWindowPanel")) then return end
+        local quests=get(q,"_scrL_QuestList")
+        local a,b=get(q,"_scrL_QuestTypeList"),get(q,"_scrL_QuestTypeList2")
+        local types=visible(b) and b or (visible(a) and a)
+        local cur=qCursors[state] and property(mgr,qCursors[state])
+        if types and state and state>=0 and state<=2 then
+            return screen(2,"counter",types,cur,state)
+        end
+        if visible(quests) then return screen(1,"quests",quests,state==3 and cur or nil,state) end
+        if types then return screen(2,"counter",types,cur,state) end
+        return list(q,"_scrL_SubWindow_List",6) or list(q,"_scrL_ConditionSetting",6)
+    end
+    local function smithy(s)
+        local w=get(s,"_WeaponSubMenu")
+        local grid=get(w,"_TopMenuGridList")
+        local mgr=manager("smithy.GuiSmithyFsmManager")
+        local state=number(call(mgr,"get_SmithyState"))
+        if visible(grid) or (state==1 and visible(get(w,"_TopMenuPanel"))) then
+            return screen(4,"weapons",grid,property(mgr,"TopSubWeaponMenuCursor"),state)
+        end
+        local sub=menus(s,"_scr_SubArmorCreateSubMenuList _scrG_SameEquipList")
+        if sub then return sub end
+        if visible(get(s,"_pnl_EquipTree")) then
+            local m=screen(6,"tree",nil,nil,state)
+            m.tree=s
+            return m
+        end
+        local menu=get(s,"_FacilityCommonMenu")
+        local entry=menus(s,"_scrL_WeaponList _scrL_ArmorList _scrL_EquipTypeList")
+            or list(menu,"_TopSubMenuList",6)
+        if entry then return entry end
+        local top=get(menu,"_TopMenuList")
+        if visible(top) then return screen(3,"smith",top,nil,state) end
+    end
+
     local function current()
         local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
         local dialog=gm and call(gm,"get_refGuiCommonDialogWindow")
@@ -768,22 +867,12 @@ local menu80=(function()
         end
         local s=obj("s")
         if s then
-            local grid=list(get(s,"_WeaponSubMenu"),"_TopMenuGridList",4)
-            if grid then return grid end
-            local sub=menus(s,"_scr_SubArmorCreateSubMenuList _scrG_SameEquipList")
-            if sub then return sub end
-            if visible(get(s,"_pnl_EquipTree")) then
-                return {k=6,key="tree:"..tostring(addr(s)),tree=s}
-            end
-            local m=get(s,"_FacilityCommonMenu")
-            local entry=menus(s,"_scrL_WeaponList _scrL_ArmorList _scrL_EquipTypeList")
-                or list(m,"_TopSubMenuList",6) or list(m,"_TopMenuList",3)
+            local entry=smithy(s)
             if entry then return entry end
         end
         local q=obj("q")
         if q then
-            local entry=list(q,"_scrL_SubWindow_List",6) or list(q,"_scrL_ConditionSetting",6)
-                or list(q,"_scrL_QuestList",1) or list(q,"_scrL_QuestTypeList2",2) or list(q,"_scrL_QuestTypeList",2)
+            local entry=counter(q)
             if entry then return entry end
         end
         for _,a in ipairs(extra) do
@@ -795,8 +884,7 @@ local menu80=(function()
             end
         end
     end
-    -- Reference boxes for the standard counter and smithy, only used when the item has no measurable art.
-    local boxes={{40,870,296,72,8},{42,500,214,65,9},{52,432,203,64,10},{480,1252,203,64,14}}
+    -- Irregular menus use their measured controls.
     local function hit(m,x,y)
         local items={}
         local a=call(m.l,"get_Items")
@@ -824,14 +912,6 @@ local menu80=(function()
                 if b.pictures and w>=24 and w<=1400 and h>=14 and h<=190 then
                     dx,dy=x-(b[1]+b[3])/2,y-(b[2]+b[4])/2
                     rx,ry=w/2+6,math.max(23,h/2+4)
-                else
-                    local p=boxes[m.k]
-                    if p and i<=p[5] then
-                        local columns=m.k==4 and 2 or 1
-                        rx,ry=(p[2]-p[1])/(2*columns),p[4]/2-2
-                        dx=x-p[1]-rx*(1+2*((i-1)%columns))
-                        dy=y-p[3]-p[4]*math.floor((i-1)/columns)
-                    end
                 end
                 local id=addr(item)
                 if dx and id then
@@ -858,13 +938,13 @@ local menu80=(function()
         local selected=t.slots[addr(call(m.l,"get_SelectedItem"))]
         if selected then return selected end
         local i=tonumber(call(m.l,"get_CursorIndex"))
-        if m.k==1 then
-            local ok,mgr=pcall(sdk.get_managed_singleton,"snow.gui.fsm.questcounter.GuiQuestCounterFsmManager")
-            local cursor=ok and mgr and call(mgr,"get_QuestMenuCursor")
-            local idx=cursor and tonumber(call(cursor,"get_index"))
-            if idx and t.byIndex[idx] then return t.byIndex[idx] end
-        end
+
         return t.byIndex[i]
+    end
+    local function directions(dx,dy,verticalFirst)
+        local h=string.rep(dx>0 and "R" or "L",math.abs(dx))
+        local v=string.rep(dy>0 and "D" or "U",math.abs(dy))
+        return verticalFirst and v..h or h..v
     end
     -- Sort by rendered rows, so a horizontal menu, a list and a grid share the same routing.
     local function route(t,f)
@@ -883,60 +963,126 @@ local menu80=(function()
         end
         local dest=t.slots[t.id]
         local dx,dy=dest.c-f.c,dest.r-f.r
-        local h=string.rep(dx>0 and "R" or "L",math.abs(dx))
-        local v=string.rep(dy>0 and "D" or "U",math.abs(dy))
-        if #rows[f.r]==1 and #rows[dest.r]==1 then
-            local n=0
-            for i=math.min(f.r,dest.r)+1,math.max(f.r,dest.r)-1 do
-                if #rows[i]==1 and rows[i][1].skip then n=n+1 end
-            end
-            v=v:sub(1,#v-n)
-        end
-        if dest.c>#rows[f.r] then return v..h end
-        return h..v
+        return directions(dx,dy,dest.c>#rows[f.r])
     end
-    local function treeRoute(s,x,y)
-        local function cell(a,b)
-            local i,j=math.floor((a-391)/79+0.5),math.floor((b-257)/76+0.5)
-            if i<0 or i>6 or j<0 or j>8 then return end
-            return i,j
-        end
-        local tx,ty=cell(x,y)
-        if not tx then return end
+    -- The same zero-based cell index drives hit testing, movement, and confirmation.
+    local function valid(m,i)
+        if type(i)=="number" and i>=0 and i<m.n and i%1==0 then return math.floor(i) end
+    end
+    local function treeFocus(m)
+        local s=m.tree
         local ctl=get(s,"_ControlEquipTreeFreeCursor")
         local p=call(ctl,"get_GlobalPosition")
-        local cx,cy
-        if p and visible(ctl) then cx,cy=cell(p.x,p.y) end
-        if not cx then
-            local ok,mgr=pcall(sdk.get_managed_singleton,"snow.gui.fsm.smithy.GuiSmithyFsmManager")
-            local cur=ok and mgr and call(mgr,"get_WeaponTreeListCursor")
-            local idx=cur and call(cur,"get_index")
-            local lo=get(s,"EquipTreeViewIndexRangeMin")
-            if not idx or not lo then return end
-            cx,cy=idx.x-lo.x,idx.y-lo.y
-            if cx<0 or cy<0 or cx>6 or cy>8 then return end
+        if p and visible(ctl) then
+            local i=cell(m.g,p.x,p.y)
+            if i then return i end
         end
-        local dx,dy=tx-cx,ty-cy
+        local mgr=manager("smithy.GuiSmithyFsmManager")
+        local idx=call(call(mgr,"get_WeaponTreeListCursor"),"get_index")
         local lo=get(s,"EquipTreeViewIndexRangeMin")
-        local id=(tx+(lo and lo.x or 0)).."/"..(ty+(lo and lo.y or 0))
-        return id,string.rep(dx>0 and "R" or "L",math.abs(dx))..string.rep(dy>0 and "D" or "U",math.abs(dy))
-    end
-    local moving
-    local function locate(m,p)
-        if m.tree then
-            local id,path=treeRoute(m.tree,p.x,p.y)
-            if id~=p.id then return end
-            return path,path
+        if idx and lo then
+            local c,r=idx.x-lo.x,idx.y-lo.y
+            if c>=0 and c<m.g.cols then return valid(m,r*m.g.cols+c) end
         end
+    end
+    local function vectorIndex(m,v)
+        local c,r=v.x,v.y
+        if c and r and c>=0 and c<m.g.cols then return valid(m,r*m.g.cols+c) end
+    end
+    local function position(m)
+        if m.tree then return treeFocus(m) end
+        if m.cur then
+            local v=property(m.cur,"index")
+            if m.g.cols==1 then
+                local i=valid(m,v) or valid(m,call(m.cur,"getIndex"))
+                if i then return i end
+                local first=call(m.cur,"getUseListFirstIndex")
+                if type(first)=="number" and type(v)=="number" then
+                    i=valid(m,v-first)
+                    if i then return i end
+                end
+            else
+                local ok,i=pcall(vectorIndex,m,v)
+                if ok and i then return i end
+                i=valid(m,call(m.cur,"getListIndex"))
+                if i then return i end
+            end
+        end
+        if m.g.cols>1 then
+            local r,c=call(m.l,"get_CursorRow"),call(m.l,"get_CursorColumn")
+            if type(r)=="number" and type(c)=="number" and c>=0 and c<m.g.cols then
+                local i=valid(m,r*m.g.cols+c)
+                if i then return i end
+            end
+        end
+        local item=call(m.l,"get_SelectedItem")
+        return valid(m,call(item,"get_ListIndex")) or valid(m,call(m.l,"get_CursorIndex"))
+            or valid(m,call(m.l,"get_SelectedIndex"))
+    end
+    local function targetId(m,i)
+        if m.tree then
+            local lo=get(m.tree,"EquipTreeViewIndexRangeMin")
+            return (i%m.g.cols+(lo and lo.x or 0)).."/"..(math.floor(i/m.g.cols)+(lo and lo.y or 0))
+        end
+        return i
+    end
+    local function disabled(item)
+        return item and (call(item,"get_Enabled")==false or call(item,"get_CanSelect")==false)
+    end
+    local function target(m,x,y)
+        if not m.g then
+            local t=hit(m,x,y)
+            if t then return tostring(t.id).."/"..t.index,t end
+            return
+        end
+        local i=valid(m,cell(m.g,x,y))
+        if not i then return end
+        -- Only trust physical controls for disabled flags when the list drives focus.
+        -- The FSM may recycle the same decoration for different entries.
+        if not m.cur and not m.tree then
+            local a=call(m.l,"get_Items")
+            if a then
+                local ok,items=pcall(function() return a:get_elements() end)
+                if ok and type(items)=="table" then
+                    for _,item in ipairs(items) do
+                        if call(item,"get_ListIndex")==i and visible(item) and disabled(item) then return end
+                    end
+                end
+            end
+        end
+        return targetId(m,i),{cell=i}
+    end
+    local function locate(m,p)
         local t=p.t
-        if not visible(t.item) or call(t.item,"get_Enabled")==false or call(t.item,"get_CanSelect")==false
-            or (call(t.item,"get_ListIndex") or t.index)~=t.index then return end
+        if m.g then
+            if targetId(m,t.cell)~=p.id then return end
+            local f=position(m)
+            if not f then return end
+            local cols=m.g.cols
+            local dx=t.cell%cols-f%cols
+            local dy=math.floor(t.cell/cols)-math.floor(f/cols)
+            return directions(dx,dy),f
+        end
+        if not visible(t.item) or disabled(t.item) or (call(t.item,"get_ListIndex") or t.index)~=t.index then return end
         local f=focus(m,t)
         if not f then return end
         if f.id==t.id then return "",f.id end
         local path=route(t,f)
         if #path>0 then return path,f.id end
     end
+    local function canConfirm(m,p)
+        if m.g then
+            if m.tree or m.cur then return true end
+            local item=call(m.l,"get_SelectedItem")
+            if item and call(item,"get_ListIndex")==p.t.cell then
+                return not disabled(item) and call(item,"get_CanDecide")~=false
+            end
+            return true
+        end
+        return call(p.t.item,"get_CanDecide")~=false
+    end
+    local moving
+
     local function pulse(p,path,pos)
         send(p.ticket,path:sub(1,1))
         p.msg=epoch.." "..p.ticket.." "..serial.."!"
@@ -975,18 +1121,12 @@ local menu80=(function()
         armed=nil;moving=nil
         if frame<lock then return end
         local p={ticket=tonumber(ticket),x=tonumber(x),y=tonumber(y)}
-        if m.tree then
-            p.id=treeRoute(m.tree,p.x,p.y)
-            if not p.id then return end
-        else
-            local t=hit(m,p.x,p.y)
-            if not t then return end
-            p.t=t;p.id=tostring(t.id).."/"..t.index
-        end
+        p.id,p.t=target(m,p.x,p.y)
+        if p.id==nil then return end
         local path,pos=locate(m,p)
         if not path or #path>24 then return end
         if path=="" and prev and prev.id==p.id and p.ticket==prev.ticket+1 then
-            if p.t and call(p.t.item,"get_CanDecide")==false then return end
+            if not canConfirm(m,p) then return end
             lock=frame+8
             send(p.ticket,"A")
             return

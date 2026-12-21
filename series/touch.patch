@@ -291,7 +291,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java b/and
          number(tr("Swipe speed", "滑动速度"), tr("How far the camera turns for the same drag: at 100 %, about 90° for a drag of the screen's height (as gu-native).",
                  "相同拖动距离对应的镜头转动幅度：100% 时，拖动一个屏幕高度约转 90°（与 gu-native 相同）。"), 25, 500, 25, " %", () -> cfg.swipeSpeed,
                  v -> cfg.swipeSpeed = v);
-+        toggle(tr("Tap menus · V8.3","菜单点选 · V8.3"),
++        toggle(tr("Tap menus · V8.4","菜单点选 · V8.4"),
 +                tr("Tap once to focus, then tap the same item to confirm. Switch to the gamepad at the top left.",
 +                   "点一次定位，再点同一项确认。左上角可切换手柄和点选。"),
 +                () -> cfg.menuTap ? 1 : 0,v -> cfg.menuTap=v!=0);
@@ -1773,8 +1773,8 @@ index cc64d03..ce13322 100755
  VERSION_ARGS=()
  if [[ "${VERSION:-}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
 -  CODE=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-+  CODE=1000185
-+  VERSION=1.0.139-touch8.3
++  CODE=1000186
++  VERSION=1.0.139-touch8.4
    VERSION_ARGS=(--version-name "$VERSION" --version-code "$CODE" --replace-version)
  fi
  "$BT/aapt2" link --manifest "$MANIFEST" -I "$JAR" -R "$STAGE/res.zip" --auto-add-overlay \
