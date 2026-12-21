@@ -844,7 +844,7 @@ local menu80=(function()
         local sub=menus(s,"_scr_SubArmorCreateSubMenuList _scrG_SameEquipList")
         if sub then return sub end
         if visible(get(s,"_pnl_EquipTree")) then
-            local m=screen(6,"tree",nil,nil,state)
+            local m=screen(7,"tree",nil,nil,state)
             m.tree=s
             return m
         end
@@ -1114,13 +1114,75 @@ local menu80=(function()
         moving=nil
         if #path>0 and #path<p.length then pulse(p,path,pos) end
     end
+    local drag
+    local function pageTurn(m,ticket,dir)
+        if m.k~=1 then return end
+        local total=number(property(m.cur,"totalItemMax"))
+        local size=number(property(m.cur,"listItemMax"))
+        if total and size and size>0 and total>0 and total<=size then return end
+        -- D-pad, not the shoulder keys used by the quest detail view.
+        send(ticket,dir>0 and "R" or "L")
+    end
+    local function gesture(m,ticket,axis,n)
+        armed=nil;moving=nil
+        if axis=="P" then
+            drag=nil
+            if math.abs(n)==1 then pageTurn(m,ticket,n) end
+            return
+        end
+        if not m.tree or math.abs(n)>12 then return end
+        if not drag or ticket~=drag.ticket then
+            drag={ticket=ticket,axis=axis,goal=0,issued=0}
+        end
+        if drag.axis~=axis then return end
+        drag.goal=n
+    end
+    local function scrollTree(m)
+        local d=drag
+        if not d or not m.tree then return end
+        if d.msg then
+            if frame-d.sent>30 then drag=nil;return end
+            if fs.read("menu82done.txt")~=d.msg then return end
+            d.msg=nil
+        end
+        if d.issued==d.goal then return end
+        local backwards=d.issued>d.goal
+        local vertical=d.axis=="V"
+        local i=position(m)
+        local lo=get(m.tree,"EquipTreeViewIndexRangeMin")
+        if i and lo then
+            local at=vertical and (lo.y+math.floor(i/m.g.cols)) or (lo.x+i%m.g.cols)
+            local count=get(m.tree,vertical and "_EquipTreeItemMaxY" or "_EquipTreeItemMaxX")
+            if (backwards and at<=0) or (not backwards and type(count)=="number"
+                and count>=(vertical and m.g.rows or m.g.cols) and at>=count-1) then
+                d.issued=d.goal
+                return
+            end
+        end
+        local dir=vertical and (backwards and "U" or "D") or (backwards and "L" or "R")
+        send(d.ticket,dir)
+        d.issued=d.issued+(backwards and -1 or 1)
+        d.msg=epoch.." "..d.ticket.." "..serial.."!"
+        d.sent=frame
+    end
+
     local function handle(m,raw)
+        local seq,gen,axis,n=raw:match("^(%d+) (%d+) ([PHV]) (%-?%d+)$")
+        if seq then
+            if tonumber(gen)==epoch and frame>=lock then gesture(m,tonumber(seq),axis,tonumber(n)) end
+            return
+        end
         local ticket,g,x,y=raw:match("^(%d+) (%d+) (%d+) (%d+)$")
         if not ticket or tonumber(g)~=epoch then return end
+        drag=nil
         local prev=armed
         armed=nil;moving=nil
         if frame<lock then return end
         local p={ticket=tonumber(ticket),x=tonumber(x),y=tonumber(y)}
+        if m.k==1 and p.y>=836 and p.y<=902 and math.abs(p.x-454)<=110 then
+            if math.abs(p.x-454)>=12 then pageTurn(m,p.ticket,p.x-454) end
+            return
+        end
         p.id,p.t=target(m,p.x,p.y)
         if p.id==nil then return end
         local path,pos=locate(m,p)
@@ -1141,13 +1203,14 @@ local menu80=(function()
         local ok,m=pcall(current)
         if not ok then m=nil end
         local new=m and m.key or ""
-        if new~=key then key=new;epoch=epoch+1;armed=nil;moving=nil;lock=0 end
+        if new~=key then key=new;epoch=epoch+1;armed=nil;moving=nil;drag=nil;lock=0 end
         local state=m and (epoch.." "..m.k) or "0 0"
         if state~=output or (m and frame%30==0) then fs.write("menu80.txt",state);output=state end
         if not m then return end
         local raw=fs.read("menu80tap.txt")
         if raw and raw~=last then last=raw;handle(m,raw) end
         advance(m)
+        scrollTree(m)
     end
 end)()
 

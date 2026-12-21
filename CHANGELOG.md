@@ -2,6 +2,7 @@
 
 各版安装包、更新说明和 SHA-256 见对应发布页。建议安装最新版。
 
+- [v8.5 · 任务翻页与滚动](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.5)　支持点按翻页箭头和滑动翻页，翻页后清除上一次的确认状态。
 - [v8.4 · 加工店武器分类](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.4)　改进武器分类网格的坐标换算和选中状态识别，覆盖 14 种武器。
 - [v8.3 · 连续点选稳定性](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.3)　逐步确认光标移动，未到达目标时停止后续确认，减少误选。
 - [v8.2 · 设施菜单与网格](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.2)　支持更多设施子菜单，按屏幕上的行列定位列表和网格选项。

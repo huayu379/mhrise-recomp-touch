@@ -291,9 +291,9 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java b/and
          number(tr("Swipe speed", "滑动速度"), tr("How far the camera turns for the same drag: at 100 %, about 90° for a drag of the screen's height (as gu-native).",
                  "相同拖动距离对应的镜头转动幅度：100% 时，拖动一个屏幕高度约转 90°（与 gu-native 相同）。"), 25, 500, 25, " %", () -> cfg.swipeSpeed,
                  v -> cfg.swipeSpeed = v);
-+        toggle(tr("Tap menus · V8.4","菜单点选 · V8.4"),
-+                tr("Tap once to focus, then tap the same item to confirm. Switch to the gamepad at the top left.",
-+                   "点一次定位，再点同一项确认。左上角可切换手柄和点选。"),
++        toggle(tr("Tap menus · V8.5","菜单点选 · V8.5"),
++                tr("Tap to focus, tap again to confirm. Swipe left/right or tap the bottom arrows to page through quests. Drag the weapon tree to scroll.",
++                   "点一次定位，再点同一项确认。任务列表左右滑或点底部箭头翻页，武器树上下左右拖动。左上角可切换手柄。"),
 +                () -> cfg.menuTap ? 1 : 0,v -> cfg.menuTap=v!=0);
 +        choice(tr("Charge Blade","盾斧专属按键"),
 +                tr("Auto follows the equipped weapon. Manual uses a form selector. Off restores your layout. Last source · "+TouchPad.bladeStatus(false),
@@ -329,17 +329,18 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java b/and
 diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
 --- a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
 +++ b/android/java/io/github/iamwilmar/mhriseport/TouchPad.java
-@@ -190,7 +190,8 @@
+@@ -190,7 +190,9 @@
      private static final class Finger {
          int id = -1;
          Ctl ctl;          // null: no es de ningún control (va al HUD, si es el primero)
 -        boolean hud, modWindow;
 +        boolean hud, modWindow, mapKey;
 +        int menu;
++        final MenuDrag drag=new MenuDrag();
          float x0, y0, x, y;
          long down;
          boolean moved;
-@@ -239,13 +240,255 @@
+@@ -239,13 +241,268 @@
  
      // ---- dónde y cómo de grande es cada control ---------------------------------------------------------------------
  
@@ -415,10 +416,23 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +        host.tick();
 +        invalidate();
 +    }
-+    private void menuClick(Finger f,float x,float y){
-+        if(!menuTap() || f.menu!=menuEpoch || f.moved || SystemClock.uptimeMillis()-f.down>360
-+                || Math.hypot(f.x0-x,f.y0-y)>getHeight()*.022f) return;
-+        String packet=MenuPoint.encode(++menuTicket,menuEpoch,x,y,getWidth(),getHeight(),menuRatio);
++    private void startMenuFinger(Finger f){
++        f.menu=menuEpoch;
++        f.drag.start(++menuTicket,menuKind,f.x0,f.y0,getWidth(),getHeight(),menuRatio);
++    }
++    private void menuMotion(Finger f,float x,float y,boolean up){
++        if(!menuTap() || f.menu!=menuEpoch || f.drag.ticket!=menuTicket) return;
++        float dx=x-f.x0,dy=y-f.y0;
++        if(Math.hypot(dx,dy)>getHeight()*.022f) f.moved=true;
++        String gesture=f.drag.move(dx,dy,up);
++        if(gesture!=null){
++            f.moved=true;
++            writeMenu(menuTicket+" "+menuEpoch+" "+gesture,f.drag.kind==1);
++        }else if(up && !f.moved && SystemClock.uptimeMillis()-f.down<=360){
++            writeMenu(MenuPoint.encode(menuTicket,menuEpoch,x,y,getWidth(),getHeight(),menuRatio),true);
++        }
++    }
++    private void writeMenu(String packet,boolean feedback){
 +        if(packet==null || bladeWorker==null) return;
 +        menuUntil=SystemClock.uptimeMillis()+3200;
 +        final java.io.File dir=new java.io.File(getContext().getFilesDir(),"reframework/data");
@@ -430,7 +444,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
 +            }catch(java.io.IOException ignored){}
 +        });
-+        host.tick();
++        if(feedback) host.tick();
 +    }
 +    private final class MenuWatch {
 +        final java.io.File state=new java.io.File(getContext().getFilesDir(),"reframework/data/menu80.txt");
@@ -463,7 +477,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +                    String[] a=raw.trim().split(" ");
 +                    if(a.length!=2) return;
 +                    int e=Integer.parseInt(a[0]),k=Integer.parseInt(a[1]);
-+                    if(e<0 || k<0 || k>6) return;
++                    if(e<0 || k<0 || k>7) return;
 +                    code=e*10+k;
 +                }catch(java.io.IOException | NumberFormatException ignored){return;}
 +            }
@@ -597,7 +611,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          float u = unit() * scale(c);
          switch (c) {
              case LSTICK: case RSTICK: return 0.15f * u;
-@@ -261,6 +504,9 @@
+@@ -261,6 +518,9 @@
      private boolean active(Ctl c) {
          if (c == Ctl.MENU) return cfg.touchOn || editing;  // (the gear goes with the touch controls: Back opens the settings then)
          if (!cfg.touchOn || hiddenByPad()) return false;
@@ -607,7 +621,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          if (c == Ctl.MOD && !modsAvailable) return false;
          if (c.combo() && cfg.combo[c.comboIndex()] == 0) return false;
          return cfg.shown[c.ordinal()] || editing;
-@@ -272,15 +518,15 @@
+@@ -272,15 +532,15 @@
          Ctl best = null;
          float bestD = Float.MAX_VALUE;
          for (Ctl c : Ctl.values()) {
@@ -626,7 +640,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              if (picture != null) {
                  if (!picture) continue;
                  d = Math.min(d, reach * 0.99f);  // (inside its shape: it counts, nearer its middle first)
-@@ -306,6 +552,59 @@
+@@ -306,6 +566,59 @@
      private Finger free() {
          for (Finger f : fingers) if (f.id < 0) return f;
          return null;
@@ -686,7 +700,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
      }
      private boolean hudTaken() {
          for (Finger f : fingers) if (f.id >= 0 && f.hud) return true;
-@@ -325,6 +624,7 @@
+@@ -325,6 +638,7 @@
          switch (action) {
              case MotionEvent.ACTION_DOWN:
              case MotionEvent.ACTION_POINTER_DOWN: {
@@ -694,7 +708,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                  Finger f = free();
                  if (f == null) break;
                  f.id = e.getPointerId(index);
-@@ -335,6 +635,9 @@
+@@ -335,6 +649,9 @@
                  f.mask = 0;
                  f.dirs = 0;
                  f.hud = false;
@@ -704,12 +718,12 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                  f.modWindow = !editing && host.modTouch(MotionEvent.ACTION_DOWN, f.id,
                          e.getRawX(index), e.getRawY(index));
                  if (f.modWindow) {
-@@ -346,6 +649,31 @@
+@@ -346,6 +663,31 @@
                      break;
                  }
                  f.ctl = hit(f.x, f.y);
 +                if(menuMode() && (f.ctl!=null || !menuTap())) ++menuTicket;
-+                if(menuTap() && f.ctl==null){f.menu=menuEpoch;break;}
++                if(menuTap() && f.ctl==null){startMenuFinger(f);break;}
 +                if (!editing) {
 +                    if (f.ctl == null && !onMap(f.x,f.y) && active(Ctl.LSTICK)
 +                            && Math.abs(f.x-cx(Ctl.LSTICK)) < radius(Ctl.LSTICK)*2.05f
@@ -736,7 +750,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                  if (editing) {
                      selected = f.ctl;
                      if (f.ctl != null) {
-@@ -366,6 +694,14 @@
+@@ -366,6 +708,14 @@
                  for (int i = 0; i < e.getPointerCount(); i++) {
                      Finger f = finger(e.getPointerId(i));
                      if (f == null) continue;
@@ -745,13 +759,13 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +                        continue;
 +                    }
 +                    if(f.menu!=0){
-+                        if(Math.hypot(e.getX(i)-f.x0,e.getY(i)-f.y0)>getHeight()*.022f) f.moved=true;
++                        menuMotion(f,e.getX(i),e.getY(i),false);
 +                        continue;
 +                    }
                      if (f.modWindow) {
                          host.modTouch(MotionEvent.ACTION_MOVE, f.id, e.getRawX(i), e.getRawY(i));
                          continue;
-@@ -385,6 +721,8 @@
+@@ -385,6 +735,8 @@
                              p[0] = clamp(px / getWidth(), 0.02f, 0.98f);
                              p[1] = clamp(py / getHeight(), 0.03f, 0.97f);
                          }
@@ -760,7 +774,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                      } else if (f.camera) {
                          swipe(f, e.getEventTime());
                      } else if (f.ctl == null && cfg.cameraSwipe && f.moved) {
-@@ -406,11 +744,32 @@
+@@ -406,11 +758,32 @@
              case MotionEvent.ACTION_POINTER_UP:
              case MotionEvent.ACTION_CANCEL: {
                  boolean all = action == MotionEvent.ACTION_CANCEL;
@@ -783,7 +797,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +                        f.mapKey=false; f.id=-1; continue;
 +                    }
 +                    if(f.menu!=0){
-+                        if(!all) menuClick(f,e.getX(i),e.getY(i));
++                        if(!all) menuMotion(f,e.getX(i),e.getY(i),true);
 +                        f.id=-1; f.menu=0; continue;
 +                    }
 +                    boolean mapClick=!menuMode() && !all && !editing && !f.modWindow && !f.camera && !f.moved && f.ctl==null
@@ -793,7 +807,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                      if (f.modWindow) {
                          host.modTouch(all ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, f.id,
                                  e.getRawX(i), e.getRawY(i));
-@@ -419,6 +778,18 @@
+@@ -419,6 +792,18 @@
                          host.touchPoint(all ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, e.getX(i), e.getY(i), timeNs,
                                  getWidth(), getHeight());
                      } else if (!editing && f.ctl != null) {
@@ -812,7 +826,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                          release(f, !all);
                      }
                      if (f.camera) {
-@@ -464,6 +835,148 @@
+@@ -464,6 +849,148 @@
          postDelayed(cameraStop, 70);
      }
  
@@ -961,7 +975,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
      private void press(Finger f, boolean first) {
          Ctl c = f.ctl;
          if (c == Ctl.LSTICK || c == Ctl.RSTICK) {
-@@ -478,7 +991,7 @@
+@@ -478,7 +1005,7 @@
              return;
          }
          if (c == Ctl.MENU || c == Ctl.MOD) return;  // (al soltarlo)
@@ -970,7 +984,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              f.mask = 0;
              if (first) {
                  latched[c.ordinal()] = !latched[c.ordinal()];
-@@ -486,7 +999,10 @@
+@@ -486,7 +1013,10 @@
              }
              return;
          }
@@ -982,7 +996,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          if (first || f.mask != 0) host.tick();
      }
  
-@@ -503,9 +1019,10 @@
+@@ -503,9 +1033,10 @@
                  return;
              }
          }
@@ -995,7 +1009,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              f.ctl = under;
              f.dirs = 0;
              press(f, true);
-@@ -513,13 +1030,22 @@
+@@ -513,13 +1044,22 @@
      }
  
      private void release(Finger f, boolean lifted) {
@@ -1019,7 +1033,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              // un toque corto sin mover el stick: L3 / R3
              long held = SystemClock.uptimeMillis() - f.down;
              if (held < 250 && Math.hypot(f.x - f.x0, f.y - f.y0) < radius(c) * 0.18f) {
-@@ -532,7 +1058,15 @@
+@@ -532,7 +1072,15 @@
                  }, 90);
              }
          }
@@ -1036,7 +1050,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          if (c == Ctl.RSTICK) rx = ry = 0;
          f.mask = 0;
          f.dirs = 0;
-@@ -542,7 +1076,21 @@
+@@ -542,7 +1090,21 @@
      private void stickTo(Finger f) {
          Ctl c = f.ctl;
          float r = radius(c) * 0.8f;
@@ -1059,7 +1073,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          float m = (float) Math.hypot(x, y);
          if (m > 1) {
              x /= m;
-@@ -598,10 +1146,10 @@
+@@ -598,10 +1160,10 @@
      }
  
      private void update(boolean moving) {
@@ -1072,7 +1086,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          int on = 0;
          for (Finger f : fingers) {
              if (f.id < 0 || f.ctl == null || editing) continue;
-@@ -612,9 +1160,16 @@
+@@ -612,9 +1174,16 @@
          for (Finger f : fingers)
              if (f.id >= 0 && f.camera && !editing) on |= 2;
          if (on == 0 && (rx != 0 || ry != 0)) on |= 2;  // (the last swipe's stick going back to the middle)
@@ -1090,7 +1104,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              lastButtons = buttons;
              lastSticks = on;
          }
-@@ -664,7 +1219,11 @@
+@@ -664,7 +1233,11 @@
                  changed = true;
                  if (changedArea != null) {
                      // Custom text and combo names can extend past the button plate.
@@ -1103,7 +1117,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                      else {
                          // Includes the stick knob at full travel, its widest outline and antialiasing.
                          float extent = 1.25f * radius(ctl) + 2;
-@@ -684,6 +1243,7 @@
+@@ -684,6 +1257,7 @@
  
      @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
          super.onSizeChanged(w, h, oldW, oldH);
@@ -1111,7 +1125,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          dirtyGlyphs = -1L;
      }
  
-@@ -693,11 +1253,20 @@
+@@ -693,11 +1267,20 @@
          nextAnimationFrame = 0;
          for (Appearance a : artwork) if (a.node != null) a.node.discardDisplayList();
          dirtyGlyphs = -1L;
@@ -1132,7 +1146,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          for (Finger f : fingers) {
              if (f.modWindow) {
                  host.modTouch(MotionEvent.ACTION_CANCEL, f.id, 0, 0);
-@@ -834,10 +1403,19 @@
+@@ -834,10 +1417,19 @@
          }
          for (Ctl ctl : CONTROLS) {
              if (!active(ctl)) continue;
@@ -1154,7 +1168,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              else drawRetained(c, ctl, a);
              if (editing && ctl == selected) {  // (el elegido: un marco dorado de puntos)
                  barPaint.setStyle(Paint.Style.STROKE);
-@@ -849,8 +1427,48 @@
+@@ -849,8 +1441,48 @@
                  barPaint.setPathEffect(null);
              }
          }
@@ -1203,7 +1217,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
      }
  
      private void drawRetained(Canvas canvas, Ctl ctl, int alpha) {
-@@ -875,6 +1493,8 @@
+@@ -875,6 +1507,8 @@
          final int k = ctl.ordinal();
          Appearance state = artwork[k];
          boolean down = state.down;
@@ -1212,7 +1226,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          android.graphics.Bitmap picture = cfg.image[k] ? bitmap(ctl) : null;
          if (ctl == Ctl.MOD) {  // (its own text, or the look it was given)
              glyphs.custom(c, x, y, r, cfg.shape[k] == 0 ? 1 : cfg.shape[k], cfg.icon[k],
-@@ -991,3 +1611,156 @@
+@@ -991,3 +1625,190 @@
          return c.combo() || name.length() <= 2 ? name : name.toLowerCase(java.util.Locale.ROOT);
      }
  }
@@ -1367,6 +1381,40 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +        float u=(cw-w*k)/2+x*k,v=(ch-h*k)/2+y*k;
 +        if(u<0 || v<0 || u>=cw || v>=ch) return null;
 +        return ticket+" "+epoch+" "+Math.round(u)+" "+Math.round(v);
++    }
++}
++
++// Quantize in the same 1080p coordinate system as MenuPoint.
++// A drag sends cumulative displacement so coalesced move events never lose steps.
++final class MenuDrag {
++    int ticket,kind,axis,last;
++    float scale;
++    void start(int serial,int page,float x,float y,float w,float h,float ratio){
++        ticket=serial;
++        axis=last=kind=0;
++        if(w<=0 || h<=0 || ratio<=0) return;
++        float cw=Math.max(1920f,1080f*ratio),ch=Math.max(1080f,1920f/ratio);
++        scale=Math.max(cw/w,ch/h);
++        float u=(cw-w*scale)/2+x*scale,v=(ch-h*scale)/2+y*scale;
++        if(page==1 && u>=24 && u<=870 && v>=252 && v<=910) kind=page;
++        if(page==7 && u>=32 && u<=1002 && v>=216 && v<=920) kind=page;
++    }
++    String move(float dx,float dy,boolean up){
++        if(kind==0) return null;
++        float x=-dx*scale,y=-dy*scale;
++        if(kind==1){
++            if(!up || Math.abs(x)<92 || Math.abs(x)<1.35f*Math.abs(y)) return null;
++            return x>0?"P 1":"P -1";
++        }
++        if(axis==0){
++            if(Math.max(Math.abs(x),Math.abs(y))<38) return null;
++            axis=Math.abs(y)>=Math.abs(x)?2:1;
++        }
++        float dist=axis==2?y:x;
++        int n=Math.min(12,(int)((Math.abs(dist)+18)/56))*(dist<0?-1:1);
++        if(n==last) return null;
++        last=n;
++        return (axis==2?"V ":"H ")+n;
 +    }
 +}
 diff --git a/runtime/src/nnsdk/nvn/hud.cpp b/runtime/src/nnsdk/nvn/hud.cpp
@@ -1773,8 +1821,8 @@ index cc64d03..ce13322 100755
  VERSION_ARGS=()
  if [[ "${VERSION:-}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
 -  CODE=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-+  CODE=1000186
-+  VERSION=1.0.139-touch8.4
++  CODE=1000187
++  VERSION=1.0.139-touch8.5
    VERSION_ARGS=(--version-name "$VERSION" --version-code "$CODE" --replace-version)
  fi
  "$BT/aapt2" link --manifest "$MANIFEST" -I "$JAR" -R "$STAGE/res.zip" --auto-add-overlay \
