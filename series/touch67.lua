@@ -572,10 +572,19 @@ local function clearBlade()
     inTraining=false
     owner,event,lastToken,stage,idle,reported=nil,nil,nil,0,0,0
 end
+-- Stay in title mode through logos, save prompts and character selection.
+-- Loading screens may clear the player temporarily after play has begun.
+local startup88=true
+local function startupState(v)
+    if v==startup88 then return end
+    fs.write("startup88.txt",v and "1" or "0")
+    startup88=v
+end
 local function readBlade()
     local pm=sdk.get_managed_singleton("snow.player.PlayerManager")
     local p=pm and call(pm,"findMasterPlayer")
     if not p then return 0 end
+    startupState(false)
     local t=p:get_type_definition():get_full_name()
     -- Bit 7 denotes a noncombat lobby. A sheathed hunter in a quest is still a quest player.
     local areaNow=positive(call(p,"get_IsInTrainingArea"))
@@ -1338,6 +1347,7 @@ local menu80=(function()
         return candidates(a,o)
     end
     local function current()
+        if not startup88 and obj("GuiTitleMenu") then startupState(true) end
         local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
         local dialog=obj("GuiCommonDialogWindow") or (gm and call(gm,"get_refGuiCommonDialogWindow"))
         if dialog and call(dialog,"isOpen")==true then return list(dialog,"_DialogList",5) end
@@ -1657,6 +1667,12 @@ local menu80=(function()
     end
     local function navigation(m,p,prev)
         local x,y=p.x,p.y
+        if startup88 and m.k==5 and y>=1008 and x>=1680 and x<=1910 then
+            local single=call(m.l,"get_ItemCount")==1
+            lock=frame+8
+            send(p.ticket,(single or x<1786) and "A" or "B")
+            return true
+        end
         -- Quest counter only. Coordinates are relative to the 1080p game viewport.
         if m.k==1 or m.k==2 then
             if y>=1008 and y<=1080 and x>=1680 and x<=1910 then
