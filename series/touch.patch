@@ -87,7 +87,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/GameActivity.java b/and
 +            File tapDir=new File(root,"data");
 +            tapDir.mkdirs();
 +            TouchPad.tapSerial=0;
-+            new File(tapDir,"blade72.txt").delete();
++            new File(tapDir,"blade73.txt").delete();
 +            java.nio.file.Files.write(new File(tapDir,"ab62_ack614.txt").toPath(),new byte[0]);
 +            java.nio.file.Files.write(new File(tapDir,"ab62_tap614.json").toPath(),new byte[]{48});
 +            try (java.io.InputStream in = getAssets().open("touch67.lua")) {
@@ -284,9 +284,9 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java b/and
          number(tr("Swipe speed", "滑动速度"), tr("How far the camera turns for the same drag: at 100 %, about 90° for a drag of the screen's height (as gu-native).",
                  "相同拖动距离对应的镜头转动幅度：100% 时，拖动一个屏幕高度约转 90°（与 gu-native 相同）。"), 25, 500, 25, " %", () -> cfg.swipeSpeed,
                  v -> cfg.swipeSpeed = v);
-+        choice(tr("Charge Blade · V7.2","盾斧专属按键 · V7.2"),
++        choice(tr("Charge Blade · V7.3","盾斧专属按键 · V7.3"),
 +                tr("Auto follows the equipped weapon. Manual uses a form selector. Off restores your layout. Last source · "+TouchPad.bladeStatus(false),
-+                   "自动识别收刀、剑斧形态，按动作和输入提示下一招。手动模式点「切斧 / 切剑」只切换按键显示。关闭即恢复原布局。编辑器仍编辑通用布局。最近识别 · "+TouchPad.bladeStatus(true)),
++                   "村庄使用常规按键，狩猎和训练场自动识别盾斧形态。手动模式点「切斧 / 切剑」只切换按键显示。关闭即恢复原布局。编辑器仍编辑通用布局。最近识别 · "+TouchPad.bladeStatus(true)),
 +                new String[]{tr("Off","关闭"),tr("Auto","自动"),tr("Manual","手动")},
 +                () -> cfg.bladeProfile, v -> cfg.bladeProfile=v);
 +        number(tr("Wirebug ZL lead", "翔虫组合键 ZL 提前量"),
@@ -327,7 +327,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          float x0, y0, x, y;
          long down;
          boolean moved;
-@@ -239,13 +239,111 @@
+@@ -239,13 +239,119 @@
  
      // ---- dónde y cómo de grande es cada control ---------------------------------------------------------------------
  
@@ -355,21 +355,21 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +        scheduleChain();
 +        invalidate();
 +    }
-+    private boolean manual;
++    private boolean manual, village;
 +    private final Paint bladePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
 +    private BladeKey key(Ctl c){return !editing && form!=0 ? BladeKey.get(c) : null;}
 +    private java.util.concurrent.ScheduledExecutorService bladeWorker;
 +    @Override protected void onAttachedToWindow(){
 +        super.onAttachedToWindow();
-+        final java.io.File file=new java.io.File(getContext().getFilesDir(),"reframework/data/blade72.txt");
++        final java.io.File file=new java.io.File(getContext().getFilesDir(),"reframework/data/blade73.txt");
 +        final java.util.concurrent.ScheduledExecutorService worker=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
 +        bladeWorker=worker;
 +        worker.scheduleWithFixedDelay(new Runnable(){
 +            int sent=-1;
 +            public void run(){
 +                int pref=cfg.bladeProfile;
-+                int next=pref==2 ? -2 : 0;
-+                if(pref==1 && file.isFile()){
++                int next=0;
++                if(pref!=0 && file.isFile()){
 +                    try(java.io.FileInputStream in=new java.io.FileInputStream(file)){
 +                        byte[] packet=new byte[6];
 +                        if(in.read(packet)!=6) return;
@@ -380,11 +380,13 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +                        }
 +                    }catch(java.io.IOException ignored){return;}
 +                }
++                if(pref==2 && next!=0x80) next=-2;
 +                if(next==sent) return;
 +                final int state=sent=next;
 +                post(()->{
 +                    if(bladeWorker!=worker) return;
 +                    int old=form;
++                    village=state==0x80;
 +                    manual=state==-2;
 +                    bladeReport=manual ? 0 : state>>>20;
 +                    form=manual ? 1 : state&3;
@@ -431,25 +433,32 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
      private float unit() { return getHeight() * cfg.size / 100f; }
 -    private float cx(Ctl c) { return cfg.place[c.ordinal()][0] * getWidth(); }
 -    private float cy(Ctl c) { return cfg.place[c.ordinal()][1] * getHeight(); }
-+    private float cx(Ctl c) { BladeKey b=key(c); if(form==3 && b!=null && c==Ctl.A) return getWidth()-.405f*Math.min(getHeight(),getWidth()/2.1f); return b==null ? cfg.place[c.ordinal()][0]*getWidth() : b.x(getWidth(),getHeight()); }
-+    private float cy(Ctl c) { BladeKey b=key(c); if(form==3 && b!=null && c==Ctl.A) return .315f*getHeight(); return b==null ? cfg.place[c.ordinal()][1]*getHeight() : b.y*getHeight(); }
++    private float cx(Ctl c) {
++        BladeKey b=key(c);
++        if(b!=null) return b.x(getWidth(),getHeight());
++        float[] pos=cfg.place[c.ordinal()];
++        if(village && !editing && c==Ctl.ZR) return VillageKeys.zrX(pos[0],pos[1])*getWidth();
++        return pos[0]*getWidth();
++    }
++    private float cy(Ctl c) { BladeKey b=key(c); return b==null ? cfg.place[c.ordinal()][1]*getHeight() : b.y*getHeight(); }
      private float scale(Ctl c) { return cfg.place[c.ordinal()][2]; }
  
      // El radio de un control (el de la mitad de su ancho para L, R, ZL y ZR)
      private float radius(Ctl c) {
-+        BladeKey b=key(c); if(form==3 && b!=null && c==Ctl.A) return b.radius(getWidth(),getHeight(),cfg.size)*.74f; if(b!=null) return b.radius(getWidth(),getHeight(),cfg.size);
++        BladeKey b=key(c); if(b!=null) return b.radius(getWidth(),getHeight(),cfg.size);
          float u = unit() * scale(c);
          switch (c) {
              case LSTICK: case RSTICK: return 0.15f * u;
-@@ -261,6 +359,7 @@
+@@ -261,6 +367,8 @@
      private boolean active(Ctl c) {
          if (c == Ctl.MENU) return cfg.touchOn || editing;  // (the gear goes with the touch controls: Back opens the settings then)
          if (!cfg.touchOn || hiddenByPad()) return false;
++        if (village && !editing && c.combo() && VillageKeys.attack(cfg.combo[c.comboIndex()])) return false;
 +        if (key(c)!=null) return key(c).visible(form,manual);
          if (c == Ctl.MOD && !modsAvailable) return false;
          if (c.combo() && cfg.combo[c.comboIndex()] == 0) return false;
          return cfg.shown[c.ordinal()] || editing;
-@@ -272,15 +371,15 @@
+@@ -272,15 +380,15 @@
          Ctl best = null;
          float bestD = Float.MAX_VALUE;
          for (Ctl c : Ctl.values()) {
@@ -468,7 +477,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              if (picture != null) {
                  if (!picture) continue;
                  d = Math.min(d, reach * 0.99f);  // (inside its shape: it counts, nearer its middle first)
-@@ -306,6 +405,59 @@
+@@ -306,6 +414,59 @@
      private Finger free() {
          for (Finger f : fingers) if (f.id < 0) return f;
          return null;
@@ -528,7 +537,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
      }
      private boolean hudTaken() {
          for (Finger f : fingers) if (f.id >= 0 && f.hud) return true;
-@@ -335,6 +487,8 @@
+@@ -335,6 +496,8 @@
                  f.mask = 0;
                  f.dirs = 0;
                  f.hud = false;
@@ -537,7 +546,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                  f.modWindow = !editing && host.modTouch(MotionEvent.ACTION_DOWN, f.id,
                          e.getRawX(index), e.getRawY(index));
                  if (f.modWindow) {
-@@ -346,6 +500,29 @@
+@@ -346,6 +509,29 @@
                      break;
                  }
                  f.ctl = hit(f.x, f.y);
@@ -567,7 +576,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                  if (editing) {
                      selected = f.ctl;
                      if (f.ctl != null) {
-@@ -366,6 +543,10 @@
+@@ -366,6 +552,10 @@
                  for (int i = 0; i < e.getPointerCount(); i++) {
                      Finger f = finger(e.getPointerId(i));
                      if (f == null) continue;
@@ -578,7 +587,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                      if (f.modWindow) {
                          host.modTouch(MotionEvent.ACTION_MOVE, f.id, e.getRawX(i), e.getRawY(i));
                          continue;
-@@ -385,6 +566,8 @@
+@@ -385,6 +575,8 @@
                              p[0] = clamp(px / getWidth(), 0.02f, 0.98f);
                              p[1] = clamp(py / getHeight(), 0.03f, 0.97f);
                          }
@@ -587,7 +596,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                      } else if (f.camera) {
                          swipe(f, e.getEventTime());
                      } else if (f.ctl == null && cfg.cameraSwipe && f.moved) {
-@@ -406,11 +589,24 @@
+@@ -406,11 +598,24 @@
              case MotionEvent.ACTION_POINTER_UP:
              case MotionEvent.ACTION_CANCEL: {
                  boolean all = action == MotionEvent.ACTION_CANCEL;
@@ -612,7 +621,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                      if (f.modWindow) {
                          host.modTouch(all ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, f.id,
                                  e.getRawX(i), e.getRawY(i));
-@@ -419,6 +615,18 @@
+@@ -419,6 +624,18 @@
                          host.touchPoint(all ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, e.getX(i), e.getY(i), timeNs,
                                  getWidth(), getHeight());
                      } else if (!editing && f.ctl != null) {
@@ -631,7 +640,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                          release(f, !all);
                      }
                      if (f.camera) {
-@@ -464,6 +672,147 @@
+@@ -464,6 +681,147 @@
          postDelayed(cameraStop, 70);
      }
  
@@ -779,7 +788,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
      private void press(Finger f, boolean first) {
          Ctl c = f.ctl;
          if (c == Ctl.LSTICK || c == Ctl.RSTICK) {
-@@ -478,7 +827,7 @@
+@@ -478,7 +836,7 @@
              return;
          }
          if (c == Ctl.MENU || c == Ctl.MOD) return;  // (al soltarlo)
@@ -788,7 +797,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              f.mask = 0;
              if (first) {
                  latched[c.ordinal()] = !latched[c.ordinal()];
-@@ -486,7 +835,10 @@
+@@ -486,7 +844,10 @@
              }
              return;
          }
@@ -800,7 +809,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          if (first || f.mask != 0) host.tick();
      }
  
-@@ -503,9 +855,10 @@
+@@ -503,9 +864,10 @@
                  return;
              }
          }
@@ -813,7 +822,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              f.ctl = under;
              f.dirs = 0;
              press(f, true);
-@@ -513,13 +866,22 @@
+@@ -513,13 +875,22 @@
      }
  
      private void release(Finger f, boolean lifted) {
@@ -837,7 +846,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              // un toque corto sin mover el stick: L3 / R3
              long held = SystemClock.uptimeMillis() - f.down;
              if (held < 250 && Math.hypot(f.x - f.x0, f.y - f.y0) < radius(c) * 0.18f) {
-@@ -532,7 +894,15 @@
+@@ -532,7 +903,15 @@
                  }, 90);
              }
          }
@@ -854,7 +863,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          if (c == Ctl.RSTICK) rx = ry = 0;
          f.mask = 0;
          f.dirs = 0;
-@@ -542,7 +912,21 @@
+@@ -542,7 +921,21 @@
      private void stickTo(Finger f) {
          Ctl c = f.ctl;
          float r = radius(c) * 0.8f;
@@ -877,7 +886,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          float m = (float) Math.hypot(x, y);
          if (m > 1) {
              x /= m;
-@@ -598,10 +982,10 @@
+@@ -598,10 +991,10 @@
      }
  
      private void update(boolean moving) {
@@ -890,7 +899,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          int on = 0;
          for (Finger f : fingers) {
              if (f.id < 0 || f.ctl == null || editing) continue;
-@@ -612,9 +996,16 @@
+@@ -612,9 +1005,16 @@
          for (Finger f : fingers)
              if (f.id >= 0 && f.camera && !editing) on |= 2;
          if (on == 0 && (rx != 0 || ry != 0)) on |= 2;  // (the last swipe's stick going back to the middle)
@@ -908,7 +917,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              lastButtons = buttons;
              lastSticks = on;
          }
-@@ -664,7 +1055,11 @@
+@@ -664,7 +1064,11 @@
                  changed = true;
                  if (changedArea != null) {
                      // Custom text and combo names can extend past the button plate.
@@ -921,7 +930,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                      else {
                          // Includes the stick knob at full travel, its widest outline and antialiasing.
                          float extent = 1.25f * radius(ctl) + 2;
-@@ -684,6 +1079,7 @@
+@@ -684,6 +1088,7 @@
  
      @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
          super.onSizeChanged(w, h, oldW, oldH);
@@ -929,7 +938,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          dirtyGlyphs = -1L;
      }
  
-@@ -693,11 +1089,19 @@
+@@ -693,11 +1098,19 @@
          nextAnimationFrame = 0;
          for (Appearance a : artwork) if (a.node != null) a.node.discardDisplayList();
          dirtyGlyphs = -1L;
@@ -949,7 +958,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          for (Finger f : fingers) {
              if (f.modWindow) {
                  host.modTouch(MotionEvent.ACTION_CANCEL, f.id, 0, 0);
-@@ -834,10 +1238,19 @@
+@@ -834,10 +1247,19 @@
          }
          for (Ctl ctl : CONTROLS) {
              if (!active(ctl)) continue;
@@ -971,7 +980,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
              else drawRetained(c, ctl, a);
              if (editing && ctl == selected) {  // (el elegido: un marco dorado de puntos)
                  barPaint.setStyle(Paint.Style.STROKE);
-@@ -849,8 +1262,48 @@
+@@ -849,8 +1271,48 @@
                  barPaint.setPathEffect(null);
              }
          }
@@ -1020,7 +1029,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
      }
  
      private void drawRetained(Canvas canvas, Ctl ctl, int alpha) {
-@@ -875,6 +1328,8 @@
+@@ -875,6 +1337,8 @@
          final int k = ctl.ordinal();
          Appearance state = artwork[k];
          boolean down = state.down;
@@ -1029,7 +1038,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
          android.graphics.Bitmap picture = cfg.image[k] ? bitmap(ctl) : null;
          if (ctl == Ctl.MOD) {  // (its own text, or the look it was given)
              glyphs.custom(c, x, y, r, cfg.shape[k] == 0 ? 1 : cfg.shape[k], cfg.icon[k],
-@@ -991,3 +1446,134 @@
+@@ -991,3 +1455,145 @@
          return c.combo() || name.length() <= 2 ? name : name.toLowerCase(java.util.Locale.ROOT);
      }
  }
@@ -1162,6 +1171,17 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +            case FINISH:return red ? "超解" : "大解";
 +            default:return key.label(form);
 +        }
++    }
++}
++
++final class VillageKeys {
++    static boolean attack(long m){
++        return m==(Controls.X|Controls.A) || m==(Controls.ZR|Controls.X)
++            || m==(Controls.ZR|Controls.A) || m==(Controls.ZR|Controls.B);
++    }
++    static float zrX(float x,float y){
++        // Shift the original 1219 shoulder only. Respect a user-positioned ZR.
++        return Math.abs(x-.825974f)<.0001f && Math.abs(y-.325f)<.0001f ? .945f : x;
 +    }
 +}
 diff --git a/runtime/src/nnsdk/nvn/hud.cpp b/runtime/src/nnsdk/nvn/hud.cpp
@@ -1568,8 +1588,8 @@ index cc64d03..ce13322 100755
  VERSION_ARGS=()
  if [[ "${VERSION:-}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
 -  CODE=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-+  CODE=1000180
-+  VERSION=1.0.139-touch7.2
++  CODE=1000181
++  VERSION=1.0.139-touch7.3
    VERSION_ARGS=(--version-name "$VERSION" --version-code "$CODE" --replace-version)
  fi
  "$BT/aapt2" link --manifest "$MANIFEST" -I "$JAR" -R "$STAGE/res.zip" --auto-add-overlay \

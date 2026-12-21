@@ -577,12 +577,17 @@ local function readBlade()
     local p=pm and call(pm,"findMasterPlayer")
     if not p then return 0 end
     local t=p:get_type_definition():get_full_name()
+    -- Bit 7 denotes a noncombat lobby. A sheathed hunter in a quest is still a quest player.
+    local areaNow=positive(call(p,"get_IsInTrainingArea"))
+    if not areaNow and (positive(call(p,"get_IsLobbyPlayer")) or t:match("PlayerLobby") or t:match("LobbyPlayer")) then
+        if owner or inTraining then clearBlade() end
+        return 0x80
+    end
     if t~="snow.player.ChargeAxe" and not t:match("ChargeAxe$") then
         if num(p:get_field("_playerWeaponType"))~=11 then return 0 end
     end
     local address=call(p,"get_address")
     if owner~=address then clearBlade(); owner=address end
-    local areaNow=positive(call(p,"get_IsInTrainingArea"))
     if areaNow~=inTraining then
         event,lastToken,stage,idle,reported=nil,nil,0,0,0
         inTraining=areaNow
@@ -647,7 +652,7 @@ local function syncBlade()
         v=0
     else bladeErrors=0 end
     if v~=bladeLast then
-        fs.write("blade72.txt",string.format("%06X",v))
+        fs.write("blade73.txt",string.format("%06X",v))
         bladeLast=v
     end
 end
