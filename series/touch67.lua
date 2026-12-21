@@ -492,49 +492,162 @@ local function tick(e)
     elseif e.id=="button" then apply(e,{-1350,50,100,100})
     else apply(e,{410,0,100,100}) end
 end
--- Bits 0..1: standard / sword / axe / sheathed. Bit 2: red shield.
--- Bits 3..4: motion sequence, bit 5: motion available, bit 6: interrupted.
-local bladeLast,bladeErrors,sequence=0,0,0
-local lastMotion
+-- Observe the player's attack-name action, before the training HUD consumes it.
+-- Only numbers survive the callback. No writes to the live player or HUD.
+local bladeLast,bladeErrors,serial=0,0,0
+local owner,event,lastToken,stage,idle,reported=nil,nil,nil,0,0,0
+local decoded,learned={},{}
+local inTraining=false
 local function positive(v) return v==true or v==1 end
+local function num(v)
+    if type(v)=="table" or type(v)=="userdata" then v=v:get_field("value__") end
+    return tonumber(v)
+end
+local function bladeEvent(args)
+    if not owner then return end
+    local a=sdk.to_managed_object(args[2])
+    local arg=sdk.to_managed_object(args[3])
+    if not a or not arg then return end
+    local id=num(a:get_field("_AttackNameID"))
+    if not id or not ((id>=294 and id<=329) or (id>=457 and id<=461)) then return end
+    local player=call(a,"getPlayerQuestBase",arg)
+    if not player or call(player,"get_address")~=owner then return end
+    event={id=id,cmd=num(a:get_field("_CommandNameID")),at=frame}
+end
+pcall(function()
+    local t=sdk.find_type_definition("snow.player.fsm.PlayerFsm2ActionAttackNameUI")
+    sdk.hook(t:get_method("start"),function(args) pcall(bladeEvent,args) end,function(r) return r end)
+end)
+-- Training-only backup when the player callback cannot be resolved.
+pcall(function()
+    local t=sdk.find_type_definition("snow.gui.GuiHud_TrainingInfo")
+    sdk.hook(t:get_method("requestComboDisplay"),function(args)
+        if not owner or not inTraining or event then return end
+        pcall(function()
+            local id=sdk.to_int64(args[4]) & 0xffffffff
+            if (id>=294 and id<=329) or (id>=457 and id<=461) then
+                event={id=id,cmd=sdk.to_int64(args[3]) & 0xffffffff,at=frame,hud=true}
+            end
+        end)
+    end,function(r) return r end)
+end)
+local function identify(s)
+    s=s:lower():gsub("<.->",""):gsub("%s+","")
+    local function has(...)
+        for _,k in ipairs({...}) do if s:find(k,1,true) then return true end end
+    end
+    if has("高压","高壓","高圧","condensed") then return 11 end
+    if has("高出力","高輸出","高输出","ampedelement") then return 9 end
+    if has("盾突","shieldthrust") then return 4 end
+    if has("属性解放斩","屬性解放斬","属性解放斬","elementdischarge") then
+        if has("Ⅱ","ii","２","2","二") then return 8 end
+        return 7
+    end
+    if has("充能","装瓶","装填","裝填","チャージ") or s=="charge" or s=="充填" then return 10 end
+    if has("回旋","回転","roundslash") then return 3 end
+    if has("反击斩","反擊斬","回斩","回斬","二连","二連","斬り返し","returnstroke","doubleslash") then return 2 end
+    if has("牵制","牽制","突进","突進","weakslash","forwardslash") then return 1 end
+    if has("上捞","上撈","斬り上げ","risingslash") then
+        if has("剑","劍","剣","sword") then return 2 end
+        return 5
+    end
+    if has("纵斩","縱斬","縦斬","overheadslash") then return 6 end
+end
+local function resolve(e)
+    if decoded[e.id]~=nil then return decoded[e.id] end
+    -- Use an isolated display record for the game's own ID -> Guid conversion.
+    local combo=sdk.create_instance("snow.gui.AttackCombo")
+    combo:call("setAttackCombo",e.cmd or -1,e.id)
+    local guid=combo:call("get_AttackMessageId")
+    if not guid then return end
+    local text=sdk.find_type_definition("snow.gui.SnowGuiCommonUtility"):get_method("getMessage"):call(nil,guid)
+    if type(text)~="string" or text=="" then return end
+    decoded[e.id]=identify(text) or 0
+    return decoded[e.id]
+end
+local attacks={}
+-- snow.player.ActionNoAttack.Attack000..045 (unsigned tag)
+for _,tag in ipairs({-1259664404,-756993018,1468085018,360160671,-1859583705,-1673733005,-290409973,-691229108,-347641478,1850447521,637200324,1212846968,676979015,547593381,-2032458158,-291441440,1011930515,592341121,-1549872984,1012440933,-1626308808,-459032183,1316649860,-1863546201,-961581913,1888719657,1530819915,59409504,-459811321,-632248982,1571790381,1913773987,-1600232010,-1654251672,1252448452,-77024886,350894390,-180631000,356493771,1867152377,174893603,1472771448,2057835936,1125503992,395091722,-402429593}) do attacks[tag & 0xffffffff]=true end
+local function clearBlade()
+    inTraining=false
+    owner,event,lastToken,stage,idle,reported=nil,nil,nil,0,0,0
+end
 local function readBlade()
     local pm=sdk.get_managed_singleton("snow.player.PlayerManager")
     local p=pm and call(pm,"findMasterPlayer")
     if not p then return 0 end
     local t=p:get_type_definition():get_full_name()
     if t~="snow.player.ChargeAxe" and not t:match("ChargeAxe$") then
-        local w=p:get_field("_playerWeaponType")
-        if type(w)=="table" or type(w)=="userdata" then w=w:get_field("value__") end
-        if tonumber(w)~=11 and w~="ChargeAxe" then return 0 end
+        if num(p:get_field("_playerWeaponType"))~=11 then return 0 end
+    end
+    local address=call(p,"get_address")
+    if owner~=address then clearBlade(); owner=address end
+    local areaNow=positive(call(p,"get_IsInTrainingArea"))
+    if areaNow~=inTraining then
+        event,lastToken,stage,idle,reported=nil,nil,0,0,0
+        inTraining=areaNow
     end
     local drawn=call(p,"isWeaponOn")
-    if drawn==false or drawn==0 then lastMotion=nil; return 3 end
+    if drawn==false or drawn==0 then
+        event,lastToken,stage,idle=nil,nil,0,0
+        return 3+reported
+    end
     local mode=call(p,"get_Mode")
-    if type(mode)=="table" or type(mode)=="userdata" then mode=mode:get_field("value__") end
     local v
-    if mode=="Sword" or tonumber(mode)==0 then v=1
-    elseif mode=="Axe" or tonumber(mode)==1 then v=2
+    if mode=="Sword" or num(mode)==0 then v=1
+    elseif mode=="Axe" or num(mode)==1 then v=2
     else return nil end
     if positive(call(p,"isShieldBuff")) then v=v+4 end
-    local motion=tonumber(call(p,"getMotionID_Layer",0))
-    if motion and motion>=0 and motion<4294967295 then
-        if lastMotion~=motion then sequence=(sequence+1)%4; lastMotion=motion end
-        v=v+32+sequence*8
+    local raw=num(call(p,"getActionNoAttackTag"))
+    local tag=raw and (raw & 0xffffffff)
+    local action=tag and attacks[tag]
+    local resting=tag==2193905145 or tag==265445400 or tag==2415321807
+    local interrupt=tag==1281376749 or positive(call(p,"isActionStatusTag",2010177820)) or positive(call(p,"isActionStatusTag",-483779794))
+    local motion=num(call(p,"getMotionID_Layer",0))
+    local track=action and tag or motion
+    if track==4294967295 then track=nil end
+    if track then v=v+8 end
+    local e=event
+    event=nil
+    if interrupt then
+        stage=0; idle=0; v=v+16
+    elseif e and frame-e.at<=5 then
+        local ok,k=pcall(resolve,e)
+        stage=ok and k or 0
+        serial=(serial+1)%256
+        idle=0
+        local training=call(p,"get_IsInTrainingArea")
+        local area=positive(training) and 1 or ((training==false or training==0) and 2 or 3)
+        reported=(area*4+(stage>0 and 1 or 2))*0x100000
+        if e.hud then reported=(stage>0 and 7 or 8)*0x100000 end
+        if stage>0 and action and tag~=lastToken then
+            if learned[tag] and learned[tag]~=stage then learned[tag]=0 else learned[tag]=stage end
+        end
+    elseif resting then
+        idle=idle+1
+        if idle>=3 then stage=0; v=v+32 end
+    else
+        idle=0
+        if track and track~=lastToken then
+            local known=action and learned[tag] or 0
+            if known>0 then stage=known; reported=0x300000
+            else stage=0 end
+            serial=(serial+1)%256
+        end
     end
-    if positive(call(p,"isActionStatusTag",2010177820)) or positive(call(p,"isActionStatusTag",-483779794)) then
-        v=v+64
-    end
-    return v
+    lastToken=track
+    return reported+serial*4096+stage*256+v
 end
 local function syncBlade()
     local ok,v=pcall(readBlade)
     if not ok or not v or v==0 then
         bladeErrors=bladeErrors+1
         if bladeErrors<4 then return end
+        clearBlade()
         v=0
     else bladeErrors=0 end
     if v~=bladeLast then
-        fs.write("blade71.txt",string.format("%02X",v))
+        fs.write("blade72.txt",string.format("%06X",v))
         bladeLast=v
     end
 end
