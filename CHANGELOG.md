@@ -2,6 +2,7 @@
 
 各版安装包、更新说明和 SHA-256 见对应发布页。建议安装最新版。
 
+- [v8.3 · 连续点选稳定性](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.3)　逐步确认光标移动，未到达目标时停止后续确认，减少误选。
 - [v8.2 · 设施菜单与网格](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.2)　支持更多设施子菜单，按屏幕上的行列定位列表和网格选项。
 - [v8.1 · 菜单定位](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.1)　调整列表选中位置的判断和按键间隔，改进任务预览与再次点按确认。
 - [v8.0 · 菜单点选](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.0)　新增菜单点选开关，支持任务柜台、加工店、武器分类和通用选项。

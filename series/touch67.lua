@@ -850,12 +850,13 @@ local menu80=(function()
     end
     local key,epoch,last,armed,output,lock,serial="",0,"",nil,"",0,0
     local function send(ticket,path)
-        if #path==0 or #path>24 then return end
+        if #path~=1 then return end
         serial=serial+1
         fs.write("menu81key.txt",table.concat({epoch,ticket,serial,path.."!"}," "))
     end
     local function focus(m,t)
         local selected=t.slots[addr(call(m.l,"get_SelectedItem"))]
+        if selected then return selected end
         local i=tonumber(call(m.l,"get_CursorIndex"))
         if m.k==1 then
             local ok,mgr=pcall(sdk.get_managed_singleton,"snow.gui.fsm.questcounter.GuiQuestCounterFsmManager")
@@ -863,7 +864,7 @@ local menu80=(function()
             local idx=cursor and tonumber(call(cursor,"get_index"))
             if idx and t.byIndex[idx] then return t.byIndex[idx] end
         end
-        return t.byIndex[i] or selected
+        return t.byIndex[i]
     end
     -- Sort by rendered rows, so a horizontal menu, a list and a grid share the same routing.
     local function route(t,f)
@@ -920,72 +921,93 @@ local menu80=(function()
         local id=(tx+(lo and lo.x or 0)).."/"..(ty+(lo and lo.y or 0))
         return id,string.rep(dx>0 and "R" or "L",math.abs(dx))..string.rep(dy>0 and "D" or "U",math.abs(dy))
     end
-    -- One bounded correction after the Android key sequence has been released.
-    -- Require forward progress on the same list, never generate an A here.
-    local retry
-    local function checkArrival(m)
-        local r=retry
-        if not r then return end
-        if frame-r.at>140 then retry=nil;return end
-        if not r.done then
-            if frame%3==0 and fs.read("menu82done.txt")==r.msg then r.done=frame end
+    local moving
+    local function locate(m,p)
+        if m.tree then
+            local id,path=treeRoute(m.tree,p.x,p.y)
+            if id~=p.id then return end
+            return path,path
+        end
+        local t=p.t
+        if not visible(t.item) or call(t.item,"get_Enabled")==false or call(t.item,"get_CanSelect")==false
+            or (call(t.item,"get_ListIndex") or t.index)~=t.index then return end
+        local f=focus(m,t)
+        if not f then return end
+        if f.id==t.id then return "",f.id end
+        local path=route(t,f)
+        if #path>0 then return path,f.id end
+    end
+    local function pulse(p,path,pos)
+        send(p.ticket,path:sub(1,1))
+        p.msg=epoch.." "..p.ticket.." "..serial.."!"
+        p.pos=pos;p.length=#path;p.sent=frame;p.done=nil;p.candidate=nil
+        moving=p
+    end
+    local function advance(m)
+        local p=moving
+        if not p then return end
+        if frame-p.sent>32 then moving=nil;return end
+        if not p.done then
+            if fs.read("menu82done.txt")~=p.msg then return end
+            p.done=frame
+        end
+        local path,pos=locate(m,p)
+        if not path then moving=nil;return end
+        if pos==p.pos then
+            p.candidate=nil
+            if frame-p.done>=7 then
+                moving=nil
+                if not p.retried and not m.tree then
+                    p.retried=true
+                    pulse(p,path,pos)
+                end
+            end
             return
         end
-        if frame-r.done<4 then return end
-        retry=nil
-        local t=hit(m,r.x,r.y)
-        if not t or t.id~=r.id or t.index~=r.index then return end
-        local f=focus(m,t)
-        if not f or f.id==t.id then return end
-        local rest=route(t,f)
-        if #rest>0 and #rest<#r.path and r.path:sub(-#rest)==rest then send(r.ticket,rest) end
+        if p.candidate~=pos then p.candidate=pos;return end
+        moving=nil
+        if #path>0 and #path<p.length then pulse(p,path,pos) end
     end
     local function handle(m,raw)
-        retry=nil
         local ticket,g,x,y=raw:match("^(%d+) (%d+) (%d+) (%d+)$")
         if not ticket or tonumber(g)~=epoch then return end
         local prev=armed
-        armed=nil
+        armed=nil;moving=nil
         if frame<lock then return end
-        ticket,x,y=tonumber(ticket),tonumber(x),tonumber(y)
-        local id,path,t
+        local p={ticket=tonumber(ticket),x=tonumber(x),y=tonumber(y)}
         if m.tree then
-            id,path=treeRoute(m.tree,x,y)
+            p.id=treeRoute(m.tree,p.x,p.y)
+            if not p.id then return end
         else
-            t=hit(m,x,y)
+            local t=hit(m,p.x,p.y)
             if not t then return end
-            local f=focus(m,t)
-            if not f then return end
-            id=tostring(t.id).."/"..t.index
-            path=route(t,f)
-            if path=="" and (f.id~=t.id or call(t.item,"get_CanDecide")==false) then return end
+            p.t=t;p.id=tostring(t.id).."/"..t.index
         end
-        if not id then return end
-        if path=="" and prev and prev.id==id and ticket==prev.ticket+1 then
+        local path,pos=locate(m,p)
+        if not path or #path>24 then return end
+        if path=="" and prev and prev.id==p.id and p.ticket==prev.ticket+1 then
+            if p.t and call(p.t.item,"get_CanDecide")==false then return end
             lock=frame+8
-            send(ticket,"A")
-        else
-            armed={id=id,ticket=ticket}
-            send(ticket,path)
-            if t and #path>1 and #path<=24 then
-                retry={at=frame,ticket=ticket,x=x,y=y,id=t.id,index=t.index,path=path,
-                    msg=epoch.." "..ticket.." "..serial.."!"}
-            end
+            send(p.ticket,"A")
+            return
         end
+        armed={id=p.id,ticket=p.ticket}
+        if #path>0 then pulse(p,path,pos) end
     end
+
     return function()
         if frame%6==2 then pcall(findMenus) end
         if frame%3~=0 and key=="" then return end
         local ok,m=pcall(current)
         if not ok then m=nil end
         local new=m and m.key or ""
-        if new~=key then key=new;epoch=epoch+1;armed=nil;retry=nil;lock=0 end
+        if new~=key then key=new;epoch=epoch+1;armed=nil;moving=nil;lock=0 end
         local state=m and (epoch.." "..m.k) or "0 0"
-        if state~=output or (m and frame%12==0) then fs.write("menu80.txt",state);output=state end
+        if state~=output or (m and frame%30==0) then fs.write("menu80.txt",state);output=state end
         if not m then return end
         local raw=fs.read("menu80tap.txt")
         if raw and raw~=last then last=raw;handle(m,raw) end
-        checkArrival(m)
+        advance(m)
     end
 end)()
 
