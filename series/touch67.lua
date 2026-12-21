@@ -1349,9 +1349,38 @@ local menu80=(function()
         end
         return candidates(a,o)
     end
+    -- Both native yes/no windows use GuiManager.YNCursor, independent of ScrollList.
+    local ynGeneration=0
+    for _,name in ipairs({"GuiCommonYNInfoWindow","GuiMakaTicketUsageYNWindow"}) do
+        pcall(function()
+            local t=sdk.find_type_definition("snow.gui."..name)
+            sdk.hook(t:get_method("doOpen"),function() ynGeneration=ynGeneration+1 end,function(r) return r end)
+        end)
+    end
+    local function yesNo(gm)
+        local w=property(gm,"refGuiMakaTicketUsageYNWindow")
+        local ticket=w and call(w,"isOpen")==true
+        if not ticket then
+            w=property(gm,"refGuiCommonYNInfoWindow")
+            if call(gm,"isOpenYNInfo")~=true and call(w,"isOpen")~=true then return end
+        end
+        local y,n=get(w,"_YNInfoYesText"),get(w,"_YNInfoNoText")
+        local m={k=11,key=(ticket and "ticket" or "yn")..ynGeneration..":"..tostring(addr(w)),yes=y,no=n}
+        local panel=get(w,"_YNInfoWindowPanel")
+        if panel and not visible(panel) or y and not visible(y) or n and not visible(n) then return m end
+        local i=number(call(gm,"getYNInfoSelectState"))
+        if i==nil then
+            local c=get(gm,"YNCursor")
+            i=number(call(c,"getCursorIndex")) or number(call(c,"get_index"))
+        end
+        if i==0 or i==1 then m.focus=i end
+        return m
+    end
     local function current()
         if not startup88 and obj("GuiTitleMenu") then startupState(true) end
         local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
+        local yn=yesNo(gm)
+        if yn then return yn end
         local dialog=obj("GuiCommonDialogWindow") or (gm and call(gm,"get_refGuiCommonDialogWindow"))
         if dialog and call(dialog,"isOpen")==true then return list(dialog,"_DialogList",5) end
         local c=obj("c") or (gm and call(gm,"get_refGuiCommonSelectWindow"))
@@ -1851,6 +1880,51 @@ local menu80=(function()
         d.sent=frame
     end
 
+    local function center(o)
+        local p=call(o,"get_GlobalPosition")
+        if not p then return end
+        local sz=call(o,"get_Size")
+        local cp=tonumber(call(o,"get_ControlPoint")) or 5
+        local scale=call(o,"get_GlobalScale")
+        return p.x+(1-cp%4)*(sz and sz.w or 0)*(scale and scale.x or 1)/2,
+               p.y+(1-math.floor(cp/4))*(sz and sz.h or 0)*(scale and scale.y or 1)/2
+    end
+    local function choice(m,x,y)
+        local ok,a,b=pcall(center,m.yes)
+        local ok2,c,d=pcall(center,m.no)
+        if ok and ok2 and a and c and c-a>=100 and c-a<=500 and math.abs(b-d)<40 then
+            local w=math.min(110,(c-a)/2-5)
+            if math.abs(x-a)<=w and math.abs(y-b)<=32 then return 0 end
+            if math.abs(x-c)<=w and math.abs(y-d)<=32 then return 1 end
+        elseif y>=603 and y<=674 then
+            -- Two- and three-line 1080p dialogs without accessible text bounds.
+            if x>=790 and x<=954 then return 0 end
+            if x>=966 and x<=1130 then return 1 end
+        end
+    end
+    local waiting
+    local function answer(m,raw)
+        if m.focus==nil then waiting=nil;return end
+        if raw then
+            waiting=nil
+            local t,g,x,y=raw:match("^(%d+) (%d+) (%d+) (%d+)$")
+            if tonumber(g)~=epoch or frame<lock then return end
+            local dest=choice(m,tonumber(x),tonumber(y))
+            if dest==nil or disabled(dest==0 and m.yes or m.no) then return end
+            t=tonumber(t)
+            if dest==m.focus then send(t,"A");lock=frame+12;return end
+            send(t,dest==0 and "L" or "R")
+            waiting={t=t,dest=dest,ack=epoch.." "..t.." "..serial.."!",untilFrame=frame+24}
+        end
+        local p=waiting
+        if not p then return end
+        if frame>p.untilFrame then waiting=nil;return end
+        if fs.read("menu82done.txt")~=p.ack or m.focus~=p.dest then p.stable=nil;return end
+        if not p.stable then p.stable=true;return end
+        waiting=nil
+        if disabled(p.dest==0 and m.yes or m.no) then return end
+        send(p.t,"A");lock=frame+12
+    end
     local function handle(m,raw)
         local seq,gen,axis,n,startX,startY=raw:match("^(%d+) (%d+) ([PHV]) (%-?%d+) ?(%d*) ?(%d*)$")
         if seq then
@@ -1886,6 +1960,7 @@ local menu80=(function()
         if not ok then m=nil end
         local new=m and m.key or ""
         if new~=key then
+            waiting=nil
             if moving and moving.tab and m and m.tabs and m.name and moving.name==m.name then
                 key=new;armed=nil
             else key=new;epoch=epoch+1;armed=nil;moving=nil;drag=nil;lock=0 end
@@ -1894,6 +1969,12 @@ local menu80=(function()
         if state~=output or (m and frame%30==0) then fs.write("menu80.txt",state);output=state end
         if not m then return end
         local raw=fs.read("menu80tap.txt")
+        if m.k==11 then
+            local fresh=raw and raw~=last and raw or nil
+            if fresh then last=fresh end
+            answer(m,fresh)
+            return
+        end
         if raw and raw~=last then last=raw;handle(m,raw) end
         advance(m)
         scrollTree(m)

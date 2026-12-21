@@ -292,7 +292,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/SettingsMenu.java b/and
          number(tr("Swipe speed", "滑动速度"), tr("How far the camera turns for the same drag: at 100 %, about 90° for a drag of the screen's height (as gu-native).",
                  "相同拖动距离对应的镜头转动幅度：100% 时，拖动一个屏幕高度约转 90°（与 gu-native 相同）。"), 25, 500, 25, " %", () -> cfg.swipeSpeed,
                  v -> cfg.swipeSpeed = v);
-+        toggle(tr("Tap menus · V8.10","菜单点选 · V8.10"),
++        toggle(tr("Tap menus · V8.11","菜单点选 · V8.11"),
 +                tr("Tap to focus, tap again to confirm. Swipe across lists to change pages, drag up or down to scroll. Top left switches to gamepad.",
 +                   "点一次定位，再点同一项确认。列表左右滑翻页，上下拖动滚动，武器树可四向拖动。左上角可切换手柄。"),
 +                () -> cfg.menuTap ? 1 : 0,v -> cfg.menuTap=v!=0);
@@ -408,14 +408,14 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +    private int menuEpoch,menuKind,menuTicket;
 +    private boolean restorePad;
 +    private boolean startup=true;
-+    private boolean sideQuestTap(){return menuKind==10 && menuTap();}
++    private boolean directMenuTap(){return (menuKind==10 || menuKind==11) && menuTap();}
 +    private boolean cleanStart(){return startup && cfg.menuTap && cfg.touchOn && !editing;}
 +    private int fingerEpoch(){return menuEpoch==0 && cleanStart() ? -1 : menuEpoch;}
 +    private boolean menuMode(){return (menuEpoch>0 || startup) && cfg.menuTap && !editing && cfg.touchOn && !hiddenByPad();}
 +    private boolean menuTap(){return menuMode() && !restorePad;}
 +    private void setMenu(int epoch,int kind){
 +        if(menuEpoch==epoch && menuKind==kind) return;
-+        if(!editing && (menuEpoch==0 || epoch==0 || menuKind==10 || kind==10)) releaseAll();
++        if(!editing && (menuEpoch==0 || epoch==0 || menuKind>=10 || kind>=10)) releaseAll();
 +        stopMenuInput();
 +        menuEpoch=epoch; menuKind=kind;
 +        if(epoch==0) restorePad=false;
@@ -443,7 +443,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +            if(f.drag.kind!=1 && f.drag.kind!=7) packet+=" "+f.drag.startX+" "+f.drag.startY;
 +            writeMenu(packet,gesture.startsWith("P "));
 +        }else if(up && !f.moved && SystemClock.uptimeMillis()-f.down<=360){
-+            if(cleanStart() && !sideQuestTap()){
++            if(cleanStart() && !directMenuTap()){
 +                String key=StartupTap.key(menuEpoch,menuKind,x,y,getWidth(),getHeight(),menuRatio);
 +                if(key!=null){
 +                    menuUntil=SystemClock.uptimeMillis()+500;
@@ -521,7 +521,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
 +                    String[] a=raw.trim().split(" ");
 +                    if(a.length!=2) return;
 +                    int e=Integer.parseInt(a[0]),k=Integer.parseInt(a[1]);
-+                    if(e<0 || k<0 || k>10) return;
++                    if(e<0 || k<0 || k>11) return;
 +                    code=e*16+k;
 +                }catch(java.io.IOException | NumberFormatException ignored){return;}
 +            }
@@ -659,7 +659,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
      }
  
      private boolean active(Ctl c) {
-+        if(cleanStart() || sideQuestTap()) return false;
++        if(cleanStart() || directMenuTap()) return false;
          if (c == Ctl.MENU) return cfg.touchOn || editing;  // (the gear goes with the touch controls: Back opens the settings then)
          if (!cfg.touchOn || hiddenByPad()) return false;
 +        if(menuTap() && (menuKind==1 || menuKind==2) &&
@@ -763,7 +763,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
                  f.dirs = 0;
                  f.hud = false;
 +                f.menu=0;
-+                f.mapKey=!cleanStart() && !sideQuestTap() && !editing && mapButton(f.x,f.y) && hit(f.x,f.y)==null;
++                f.mapKey=!cleanStart() && !directMenuTap() && !editing && mapButton(f.x,f.y) && hit(f.x,f.y)==null;
 +                if(f.mapKey){f.menu=menuMode()?menuEpoch:0; f.modWindow=false; f.ctl=null; break;}
                  f.modWindow = !editing && host.modTouch(MotionEvent.ACTION_DOWN, f.id,
                          e.getRawX(index), e.getRawY(index));
@@ -1200,7 +1200,7 @@ diff --git a/android/java/io/github/iamwilmar/mhriseport/TouchPad.java b/android
  
      @Override
      protected void onDraw(Canvas c) {
-+        if(cleanStart() || sideQuestTap()) return;
++        if(cleanStart() || directMenuTap()) return;
          if (dirtyGlyphs == -1L) syncAppearance(null);
          int alpha = Math.round(255 * cfg.opacity / 100f);
          if (editing && cfg.grid) {  // (faint lines, a stronger one every fifth)
@@ -1896,8 +1896,8 @@ index cc64d03..ce13322 100755
  VERSION_ARGS=()
  if [[ "${VERSION:-}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
 -  CODE=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-+  CODE=1000192
-+  VERSION=1.0.139-touch8.10
++  CODE=1000193
++  VERSION=1.0.139-touch8.11
    VERSION_ARGS=(--version-name "$VERSION" --version-code "$CODE" --replace-version)
  fi
  "$BT/aapt2" link --manifest "$MANIFEST" -I "$JAR" -R "$STAGE/res.zip" --auto-add-overlay \

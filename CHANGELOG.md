@@ -2,6 +2,7 @@
 
 各版安装包、更新说明和 SHA-256 见对应发布页。建议安装最新版。
 
+- [v8.11 · 是与否弹窗](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.11)　按弹窗实际位置处理是、否选项，切换选项后确认，避免点击穿透。
 - [v8.10 · 自由支线任务](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.10)　可点选任务行和放弃、承接、返回提示，关闭此页的滑动操作。
 - [v8.9 · 存档操作提示](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.9)　区分已有存档和空位，按画面位置响应确定、返回和重新编辑角色。
 - [v8.8 · 启动流程点按](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.8)　适配自动保存提示、标题和角色选择流程，处理加载期间的界面切换。
