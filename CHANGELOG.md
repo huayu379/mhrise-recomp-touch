@@ -2,4 +2,5 @@
 
 各版安装包、更新说明和 SHA-256 见对应发布页。建议安装最新版。
 
+- [v7.1 · 盾斧动作提示](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v7.1)　区分收刀、剑和斧形态，结合动作和输入提示下一招。
 - [v7.0 · 盾斧专属按键](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v7.0)　新增盾斧按键布局，可按剑、斧形态自动切换，也可手动切换或关闭。

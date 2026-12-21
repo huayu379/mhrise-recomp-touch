@@ -492,8 +492,11 @@ local function tick(e)
     elseif e.id=="button" then apply(e,{-1350,50,100,100})
     else apply(e,{410,0,100,100}) end
 end
--- Private bridge: 0 = original layout, 1 = sword, 2 = axe.
-local bladeLast, bladeErrors = 0, 0
+-- Bits 0..1: standard / sword / axe / sheathed. Bit 2: red shield.
+-- Bits 3..4: motion sequence, bit 5: motion available, bit 6: interrupted.
+local bladeLast,bladeErrors,sequence=0,0,0
+local lastMotion
+local function positive(v) return v==true or v==1 end
 local function readBlade()
     local pm=sdk.get_managed_singleton("snow.player.PlayerManager")
     local p=pm and call(pm,"findMasterPlayer")
@@ -504,11 +507,24 @@ local function readBlade()
         if type(w)=="table" or type(w)=="userdata" then w=w:get_field("value__") end
         if tonumber(w)~=11 and w~="ChargeAxe" then return 0 end
     end
+    local drawn=call(p,"isWeaponOn")
+    if drawn==false or drawn==0 then lastMotion=nil; return 3 end
     local mode=call(p,"get_Mode")
     if type(mode)=="table" or type(mode)=="userdata" then mode=mode:get_field("value__") end
-    if mode=="Sword" or tonumber(mode)==0 then return 1 end
-    if mode=="Axe" or tonumber(mode)==1 then return 2 end
-    return nil
+    local v
+    if mode=="Sword" or tonumber(mode)==0 then v=1
+    elseif mode=="Axe" or tonumber(mode)==1 then v=2
+    else return nil end
+    if positive(call(p,"isShieldBuff")) then v=v+4 end
+    local motion=tonumber(call(p,"getMotionID_Layer",0))
+    if motion and motion>=0 and motion<4294967295 then
+        if lastMotion~=motion then sequence=(sequence+1)%4; lastMotion=motion end
+        v=v+32+sequence*8
+    end
+    if positive(call(p,"isActionStatusTag",2010177820)) or positive(call(p,"isActionStatusTag",-483779794)) then
+        v=v+64
+    end
+    return v
 end
 local function syncBlade()
     local ok,v=pcall(readBlade)
@@ -518,7 +534,7 @@ local function syncBlade()
         v=0
     else bladeErrors=0 end
     if v~=bladeLast then
-        fs.write("blade70.txt",tostring(v))
+        fs.write("blade71.txt",string.format("%02X",v))
         bladeLast=v
     end
 end
