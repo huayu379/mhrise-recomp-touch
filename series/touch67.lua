@@ -1489,6 +1489,79 @@ local menu80=(function()
         return {resolve=resolve,hit=hit,path=path,enabled=enabled}
     end)()
 
+    local inventory=(function()
+        local equipment={
+            {"z",1570,194,52,31},{"t",1828,194,52,31},
+            {"A",1530,1001,49,22},{"B",1633,1001,49,22},{"X",1785,1001,100,22},
+            {"i",1630,1047,100,22},{"<",1768,1047,36,22},{">",1844,1047,39,22},
+            {"<",145,534,110,340},{">",365,534,109,340}
+        }
+        local transfer={
+            {"z",804,130,95,43},{"t",997,130,95,43},
+            {"j",1356,233,118,26},
+            {"A",1530,1001,49,22},{"B",1633,1001,49,22},{"i",1785,1001,100,22},
+            {"X",1580,1047,80,22},{"Y",1729,1047,65,22},{"m",1839,1047,44,22}
+        }
+        layouts.equipped={x=698,y=228,w=380,h=84,cols=1,rows=8}
+        layouts.pouch={x=96,y=277,w=62,h=62,cols=8,rows=5}
+        layouts.storage={x=1268,y=291,w=62,h=62,cols=10,rows=10}
+        local function active(gm)
+            local e=obj("GuiItemBoxEquipChangeWindow") or property(gm,"refGuiItemBoxEquipChangeWindow")
+            if e and call(e,"isOpen")==true and call(e,"get_pauseSelfUpdate")~=true then
+                local l=get(e,"_MyEquipScrList")
+                if not visible(l) then l=get(get(e,"_PlayerEquipList"),"_scrollList") end
+                if visible(l) and not visible(get(e,"_EquipChangeWindowPanel"))
+                   and not visible(get(e,"_SameEquipListGrid")) and not visible(get(e,"_EquipChangeArmorList"))
+                   and not visible(get(get(e,"_WeaponTypeSelectSubMenu"),"_TopMenuGridList"))
+                   and (visible(get(e,"_MyEquipListPanel")) or get(e,"_PlayerEquipListIndex")~=nil) then
+                    local m=screen(12,"equipped",l)
+                    m.nativeButtons=equipment
+                    m.index=number(get(e,"_PlayerEquipListIndex"))
+                    return m
+                end
+            end
+            local o=obj("GuiItemBoxMenu")
+            local left=obj("GuiItemPouchWindow") or property(gm,"refGuiItemPouchWindow")
+            local right=obj("GuiItemBoxWindow") or property(gm,"refGuiItemBoxWindow")
+            if not o and not (left and right) then return end
+            local a,b=get(left,"_NormalItemListGrid"),get(right,"_ItemBoxItemListGrid")
+            if not visible(a) or not visible(b) then return end
+            local mgr=manager("itembox.GuiItemBoxFsmManager")
+            local state=number(property(mgr,"ItemBoxState"))
+            if state~=4 and not (not state and visible(get(o,"_PanelItemChange"))) then return end
+            for _,owner in pairs({o,left,right}) do
+                if visible(get(get(owner,"_SubSelectWindow"),"_ScrLSubSelectList"))
+                    or visible(get(get(owner,"_ItemNumSelectWindow"),"_ItemNumSelectWindowPanel")) then return end
+            end
+            local side=number(property(mgr,"ActiveInventoryType"))
+            if side==nil then side=visible(get(left,"_ItemPouchGrayOutPanel")) and 1 or 0 end
+            local bag=screen(12,"pouch",a,property(mgr,"ItemMenuPouchCursor"))
+            local box=screen(12,"storage",b,property(mgr,"ItemMenuBoxCursor"))
+            local m=side==1 and box or bag
+            local filter=pageNumber(property(mgr,"ItemMenuBoxFilterTabCursor"))
+            m.key=bag.key..box.key..":"..tostring(number(property(mgr,"ItemChangeMenuState")) or 0)..":"..tostring(filter)
+            m.name="itemTransfer"
+            m.tabs={x=1502,y=234,h=51,w=45,n=4,cycle="j",index=filter}
+            m.panes={bag,box}
+            m.nativeButtons=transfer
+            return m
+        end
+        -- Shared facility lists measure the visible native entries, including submenu offsets.
+        local function facility(m,o)
+            if not m or not m.l then return m end
+            local f=get(o,"_FacilityMenu") or get(o,"_FacilityMenuCtrl")
+            local function match(l)
+                return l and (m.l==l or addr(l) and addr(m.l)==addr(l))
+            end
+            if match(get(f,"_TopMenuList")) or match(get(f,"_TopSubMenuList")) or match(get(o,"_ScrLTopMenuList")) then
+                m.k=12
+                m.choices=nil
+            end
+            return m
+        end
+        return {active=active,facility=facility}
+    end)()
+
     local function current()
         if not startup88 and obj("GuiTitleMenu") then startupState(true) end
         local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
@@ -1511,6 +1584,8 @@ local menu80=(function()
                 return screen(10,"freeSide",l,cur)
             end
         end
+        local storage=inventory.active(gm)
+        if storage then return storage end
         local open={}
         for _,a in ipairs(extra) do
             local k=a[1]
@@ -1532,7 +1607,7 @@ local menu80=(function()
                 m.arrows=arrows[w.a[1]]
                 m.window=w.o
             end
-            if ok and (m or blocked) then return m end
+            if ok and (m or blocked) then return inventory.facility(m,w.o) end
         end
     end
 
@@ -1658,6 +1733,7 @@ local menu80=(function()
         if c and r and c>=0 and c<m.g.cols then return valid(m,r*m.g.cols+c) end
     end
     local function position(m)
+        if m.index~=nil then return valid(m,call(m.l,"get_CursorIndex")) or valid(m,m.index) end
         if m.tree then return treeFocus(m) end
         if m.col then
             local r=number(property(m.cur,"cursorIndex")) or tonumber(call(m.l,"get_CursorIndex"))
@@ -1706,6 +1782,15 @@ local menu80=(function()
     end
     local function target(m,x,y)
         if m.dialog then return dialogs.hit(m,x,y) end
+        if m.panes then
+            for _,pane in ipairs(m.panes) do
+                local py=y
+                if pane==m.panes[1] and y>=469 then py=y-39 end
+                local i=valid(pane,cell(pane.g,x,py))
+                if i then return pane.g==m.panes[1].g and i or i+40,{cell=i,grid=pane.g} end
+            end
+            return
+        end
         if not m.g then
             for _,opt in ipairs(m.choices or {m}) do
                 local t=hit(opt,x,y)
@@ -1735,15 +1820,24 @@ local menu80=(function()
     end
     local function locate(m,p)
         if m.dialog then return dialogs.path(m,p.id) end
+        if p.boxAction then
+            if m.g~=layouts.storage then return "t","switch" end
+            return "",0
+        end
         if p.tab then
             local t=m.tabs
             if not t or not t.index then return end
+            if m.panes and m.g~=layouts.storage then return "t","switch" end
             local dx=p.tab-t.index
+            if t.cycle then return string.rep(t.cycle,dx%t.n),t.index end
             return string.rep(dx>0 and t.keys:sub(2) or t.keys:sub(1,1),math.abs(dx)),t.index
         end
         local t=p.t
         if m.g then
-            if not m.col and targetId(m,t.cell)~=p.id then return end
+            if m.panes and t.grid~=m.g then
+                return t.grid==m.panes[1].g and "z" or "t","switch"
+            end
+            if not m.panes and not m.col and targetId(m,t.cell)~=p.id then return end
             local f=position(m)
             if not f then return end
             local cols=m.g.cols
@@ -1786,7 +1880,7 @@ local menu80=(function()
     local function pulse(p,path,pos)
         send(p.ticket,path:sub(1,1))
         p.msg=epoch.." "..p.ticket.." "..serial.."!"
-        p.pos=pos;p.length=#path;p.sent=frame;p.done=nil;p.candidate=nil
+        p.pos=pos;p.length=pos=="switch" and 25 or #path;p.sent=frame;p.done=nil;p.candidate=nil
         moving=p
     end
     local function advance(m)
@@ -1803,7 +1897,7 @@ local menu80=(function()
             p.candidate=nil
             if frame-p.done>=7 then
                 moving=nil
-                if not p.retried and not m.tree and not m.dialog then
+                if not p.retried and not m.tree and not m.dialog and pos~="switch" and not m.panes then
                     p.retried=true
                     pulse(p,path,pos)
                 end
@@ -1812,6 +1906,7 @@ local menu80=(function()
         end
         if p.candidate~=pos then p.candidate=pos;return end
         moving=nil
+        if p.boxAction then commit(p.ticket,p.boxAction);return end
         if m.dialog and path=="" then confirm(m,p);return end
         if #path>0 and #path<p.length then pulse(p,path,pos) end
     end
@@ -1835,9 +1930,18 @@ local menu80=(function()
     -- Descending left edges of native footer buttons, in viewport units.
     local ab={{1786,"B"},{1680,"A"}}
     local singleFooter={{1680,"A"}}
-    local footers={[1]=ab,[2]=ab,[10]={ab[1],ab[2],{1570,"Y"}}}
+    local footers={[1]=ab,[2]=ab,[10]={ab[1],ab[2],{1570,"Y"}},[12]=ab}
     local function navigation(m,p,prev)
         local x,y=p.x,p.y
+        if m.panes then
+            if y>=881 and y<=929 and x>=1437 and x<=1661 then
+                p.boxAction=x<1548 and "l" or "r"
+                if m.g==layouts.storage then commit(p.ticket,p.boxAction)
+                else pulse(p,"t","switch") end
+                return true
+            end
+            if math.abs(y-m.tabs.y)>m.tabs.h/2 then return false end
+        end
         if m.slots and y>=976 and y<=1080 and x>=1672 and x<=1910 then
             local empty=visible(get(m.selected,"_Txt_NoData"))
             local filled=visible(get(m.selected,"_Pnl_Detail")) or visible(get(m.selected,"_Txt_PlName"))
@@ -1861,7 +1965,7 @@ local menu80=(function()
                 if x>=button[1] then commit(p.ticket,button[2]);return true end
             end
         end
-        if m.k==10 then return false end
+        if m.k==10 or (m.k==12 and not m.panes) then return false end
         if m.k==1 then
             -- Shoulder buttons change the book independently of list paging.
             if x>=867 and x<=958 and math.abs(y-424)<=60 then
@@ -1875,13 +1979,13 @@ local menu80=(function()
         end
         local t=m.tabs
         if t and math.abs(y-t.y)<=t.h/2 then
-            if math.abs(x-t.left)<36 or math.abs(x-t.right)<36 then
+            if t.left and (math.abs(x-t.left)<36 or math.abs(x-t.right)<36) then
                 turn(p.ticket,t.keys,x-(t.left+t.right)/2)
                 return true
             end
             local i=math.floor((x-t.x)/t.w+0.5)
             if i>=0 and i<t.n then
-                if t.index and i~=t.index then
+                if t.index and (i~=t.index or m.panes and m.g~=layouts.storage) then
                     p.tab=i;p.name=m.name
                     local path,pos=locate(m,p)
                     if path and #path>0 and #path<t.n then pulse(p,path,pos) end
@@ -1935,7 +2039,7 @@ local menu80=(function()
     end
 
     local function gesture(m,ticket,axis,n,x,y)
-        if m.dialog or m.k==10 then return end
+        if m.dialog or m.k==10 or m.k==12 then return end
         armed=nil;moving=nil
         if not m.tree and m.k~=1 and x and y then
             local t=m.tabs
@@ -2009,16 +2113,17 @@ local menu80=(function()
         armed=nil;moving=nil
         if frame<lock then return end
         local p={ticket=tonumber(ticket),x=tonumber(x),y=tonumber(y)}
-        if m.dialog and m.dialog.buttons then
-            for _,b in ipairs(m.dialog.buttons) do
-                if m.actions and m.actions[b[1]] and math.abs(p.x-b[2])<=b[4] and math.abs(p.y-b[3])<=b[5] then
+        local buttons=m.dialog and m.dialog.buttons or m.nativeButtons
+        if buttons then
+            for _,b in ipairs(buttons) do
+                if (not m.dialog or m.actions and m.actions[b[1]]) and math.abs(p.x-b[2])<=b[4] and math.abs(p.y-b[3])<=b[5] then
                     commit(p.ticket,b[1])
-                    break
+                    return
                 end
             end
-            return
+            if m.dialog then return end
         end
-        if not m.dialog and navigation(m,p,prev) then return end
+        if (not buttons or m.panes) and not m.dialog and navigation(m,p,prev) then return end
         p.id,p.t=target(m,p.x,p.y)
         if p.id==nil then return end
         local path,pos=locate(m,p)
