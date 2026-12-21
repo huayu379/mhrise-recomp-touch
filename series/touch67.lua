@@ -666,6 +666,7 @@ local function syncBlade()
     end
 end
 
+
 -- V8: live menu controllers, in 1080p UI coordinates. A tap is valid for one menu generation only.
 local menu80=(function()
     local names={
@@ -687,6 +688,7 @@ local menu80=(function()
         end,function(r) return r end)
     end
     for k in pairs(names) do pcall(installMenu,k,k=="c" and "updateInput" or "lateUpdate") end
+
     local extra={
         {"GuiCommonDialogWindow","snow.gui.GuiCommonDialogWindow","_DialogList","doOpen",120},
         {"c","snow.gui.GuiCommonSelectWindow","_ScrollListCtrl._scrL_List _scrL_ChoiceList","doOpen",120},
@@ -809,6 +811,7 @@ local menu80=(function()
         {"GuiQuestMapDetailWindow","snow.gui.GuiQuestMapDetailWindow","MapIconCategorySquareList MapBossList MapFastTravelList","doOpen",-40},
         {"GuiStartMenu","snow.gui.fsm.startmenu.GuiStartMenu","_ScrLSubWindowList _HierarchyScrlList[] @startmenu.GuiStartMenuFsmManager/<ActionSliderPoseSetWindow>k__BackingField._PoseSetMenuListCursor._scrL_List @startmenu.GuiStartMenuFsmManager/<customShortCutPoseSetWindow>k__BackingField._PoseSetMenuListCursor._scrL_List <PlayerSelectListCtrl>k__BackingField._ScrLPlayerSelectList @startmenu.GuiStartMenuFsmManager/<ActionSliderPoseSetWindow>k__BackingField._ScrLActionList @startmenu.GuiStartMenuFsmManager/<customShortCutPoseSetWindow>k__BackingField._ScrLActionList _IconMenuList @startmenu.GuiStartMenuFsmManager/<ActionSliderPoseSetWindow>k__BackingField._ScrLTabList @startmenu.GuiStartMenuFsmManager/<customShortCutPoseSetWindow>k__BackingField._ScrLTabList _MenuList","lateUpdate",-50},
     }
+
     for _,a in ipairs(extra) do
         local k=a[1]
         reverse[a[2]]=k
@@ -935,6 +938,7 @@ local menu80=(function()
         return {k=k,g=g,l=l,cur=cur,n=n,key=id,tree=layout=="tree"}
     end
     local qCursors={[0]="TopMenuCursor",[1]="LevelMenuCursor",[2]="RankMenuCursor",[3]="QuestMenuCursor"}
+
     local function counter(q)
         local mgr=manager("questcounter.GuiQuestCounterFsmManager")
         local state=number(property(mgr,"QuestCounterState"))
@@ -1349,38 +1353,109 @@ local menu80=(function()
         end
         return candidates(a,o)
     end
-    -- Both native yes/no windows use GuiManager.YNCursor, independent of ScrollList.
-    local ynGeneration=0
-    for _,name in ipairs({"GuiCommonYNInfoWindow","GuiMakaTicketUsageYNWindow"}) do
-        pcall(function()
-            local t=sdk.find_type_definition("snow.gui."..name)
-            sdk.hook(t:get_method("doOpen"),function() ynGeneration=ynGeneration+1 end,function(r) return r end)
-        end)
-    end
-    local function yesNo(gm)
-        local w=property(gm,"refGuiMakaTicketUsageYNWindow")
-        local ticket=w and call(w,"isOpen")==true
-        if not ticket then
-            w=property(gm,"refGuiCommonYNInfoWindow")
-            if call(gm,"isOpenYNInfo")~=true and call(w,"isOpen")~=true then return end
-        end
-        local y,n=get(w,"_YNInfoYesText"),get(w,"_YNInfoNoText")
-        local m={k=11,key=(ticket and "ticket" or "yn")..ynGeneration..":"..tostring(addr(w)),yes=y,no=n}
-        local panel=get(w,"_YNInfoWindowPanel")
-        if panel and not visible(panel) or y and not visible(y) or n and not visible(n) then return m end
-        local i=number(call(gm,"getYNInfoSelectState"))
-        if i==nil then
+
+    -- Adapters describe controls. Dispatch owns input, acknowledgements and timeouts.
+    local dialogs=(function()
+        local function cursor(gm)
+            local i=number(call(gm,"getYNInfoSelectState"))
+            if i~=nil then return i end
             local c=get(gm,"YNCursor")
-            i=number(call(c,"getCursorIndex")) or number(call(c,"get_index"))
+            return number(call(c,"getCursorIndex")) or number(call(c,"get_index"))
         end
-        if i==0 or i==1 then m.focus=i end
-        return m
-    end
+        local binary={panel="_YNInfoWindowPanel",fields={"_YNInfoYesText","_YNInfoNoText"},
+                      focus=cursor,centers={877,1049},y=638,ry=35}
+        local close={panel="_InfoWindowPanel",fields={"_InfoCloseText"},
+                     centers={960},y=615,ry=34,
+                     focus=function(_,w)
+                         -- No action on loading, connecting or cancel-connection notices.
+                         local kind=number(property(w,"WindowType"))
+                         if kind==nil or kind==0 or kind==1 then return 0 end
+                     end}
+        local registry={
+            {name="GuiCommonInfoWindow",layout=close},
+            {name="GuiMakaTicketUsageYNWindow",layout=binary},
+            {name="GuiCommonYNInfoWindow",layout=binary,probe="isOpenYNInfo"}
+        }
+        for _,spec in ipairs(registry) do
+            spec.ref="ref"..spec.name
+            spec.generation=0
+            pcall(function()
+                local t=sdk.find_type_definition("snow.gui."..spec.name)
+                sdk.hook(t:get_method("doOpen"),function()
+                    spec.generation=spec.generation+1
+                end,function(r) return r end)
+            end)
+        end
+        local function resolve(gm)
+            for _,spec in ipairs(registry) do
+                local w=property(gm,spec.ref)
+                if (w and call(w,"isOpen")==true) or (spec.probe and call(gm,spec.probe)==true) then
+                    local layout=spec.layout
+                    local m={k=11,dialog=layout,buttons={},
+                        key=spec.name..":"..spec.generation..":"..tostring(addr(w))}
+                    local panel=get(w,layout.panel)
+                    if panel and not visible(panel) then return m end
+                    for i,field in ipairs(layout.fields) do
+                        local item=get(w,field)
+                        if item and not visible(item) then return m end
+                        if not item and #layout.fields==1 then return m end
+                        m.buttons[i]=item
+                    end
+                    local focus=layout.focus(gm,w)
+                    if focus and focus>=0 and focus<#layout.fields then m.focus=focus end
+                    return m
+                end
+            end
+        end
+        local function center(o)
+            local p=call(o,"get_GlobalPosition")
+            if not p then return end
+            local sz=call(o,"get_Size")
+            local cp=tonumber(call(o,"get_ControlPoint")) or 5
+            local scale=call(o,"get_GlobalScale")
+            return p.x+(1-cp%4)*(sz and sz.w or 0)*(scale and scale.x or 1)/2,
+                   p.y+(1-math.floor(cp/4))*(sz and sz.h or 0)*(scale and scale.y or 1)/2
+        end
+        local function enabled(m,id)
+            local o=m.buttons[id+1]
+            return m.focus~=nil and (not o or (call(o,"get_Enabled")~=false
+                and call(o,"get_CanSelect")~=false and call(o,"get_CanDecide")~=false))
+        end
+        local function hit(m,x,y)
+            if m.focus==nil then return end
+            local layout=m.dialog
+            local points,rx={},90
+            for i=1,#layout.fields do
+                local ok,a,b=pcall(center,m.buttons[i])
+                if not ok or not a or not b or a<100 or a>1820 or b<40 or b>1040 then break end
+                if i>1 then
+                    local gap=a-points[i-1].x
+                    if gap<100 or gap>500 or math.abs(b-points[i-1].y)>40 then break end
+                    rx=math.min(rx,gap/2-5)
+                end
+                points[i]={x=a,y=b}
+            end
+            local live=#points==#layout.fields
+            if not live and #layout.fields>1 then rx=81 end
+            for i,cx in ipairs(layout.centers) do
+                local px=live and points[i].x or cx
+                local py=live and points[i].y or layout.y
+                if math.abs(x-px)<=rx and math.abs(y-py)<=layout.ry and enabled(m,i-1) then return i-1 end
+            end
+        end
+        local function path(m,id)
+            if not enabled(m,id) then return end
+            if id==m.focus then return "",id end
+            return id<m.focus and "L" or "R",m.focus
+        end
+        return {resolve=resolve,hit=hit,path=path,enabled=enabled}
+    end)()
+
     local function current()
         if not startup88 and obj("GuiTitleMenu") then startupState(true) end
         local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
-        local yn=yesNo(gm)
-        if yn then return yn end
+        local overlay=dialogs.resolve(gm)
+        if overlay then return overlay end
         local dialog=obj("GuiCommonDialogWindow") or (gm and call(gm,"get_refGuiCommonDialogWindow"))
         if dialog and call(dialog,"isOpen")==true then return list(dialog,"_DialogList",5) end
         local c=obj("c") or (gm and call(gm,"get_refGuiCommonSelectWindow"))
@@ -1424,6 +1499,7 @@ local menu80=(function()
     end
 
     -- Irregular menus use their measured controls.
+
     local function hit(m,x,y)
         local items=m.slots or {}
         local a=call(m.l,"get_Items")
@@ -1591,6 +1667,7 @@ local menu80=(function()
         return item and (call(item,"get_Enabled")==false or call(item,"get_CanSelect")==false)
     end
     local function target(m,x,y)
+        if m.dialog then return dialogs.hit(m,x,y) end
         if not m.g then
             for _,opt in ipairs(m.choices or {m}) do
                 local t=hit(opt,x,y)
@@ -1619,6 +1696,7 @@ local menu80=(function()
         return targetId(m,i),{cell=i}
     end
     local function locate(m,p)
+        if m.dialog then return dialogs.path(m,p.id) end
         if p.tab then
             local t=m.tabs
             if not t or not t.index then return end
@@ -1647,6 +1725,7 @@ local menu80=(function()
         if #path>0 then return path,f.id end
     end
     local function canConfirm(m,p)
+        if m.dialog then return m.focus==p.id and dialogs.enabled(m,p.id) end
         if m.g then
             if m.tree or m.cur then return true end
             local item=call(m.l,"get_SelectedItem")
@@ -1656,6 +1735,13 @@ local menu80=(function()
             return true
         end
         return call(p.t.item,"get_CanDecide")~=false
+    end
+    local function commit(ticket,action,delay)
+        lock=frame+(delay or 8)
+        send(ticket,action)
+    end
+    local function confirm(m,p)
+        if canConfirm(m,p) then commit(p.ticket,"A",m.dialog and 12 or 8) end
     end
     local moving
 
@@ -1679,7 +1765,7 @@ local menu80=(function()
             p.candidate=nil
             if frame-p.done>=7 then
                 moving=nil
-                if not p.retried and not m.tree then
+                if not p.retried and not m.tree and not m.dialog then
                     p.retried=true
                     pulse(p,path,pos)
                 end
@@ -1688,8 +1774,10 @@ local menu80=(function()
         end
         if p.candidate~=pos then p.candidate=pos;return end
         moving=nil
+        if m.dialog and path=="" then confirm(m,p);return end
         if #path>0 and #path<p.length then pulse(p,path,pos) end
     end
+
     local drag
     local function turn(ticket,keys,dir)
         if dir~=0 then send(ticket,keys:sub(dir>0 and 2 or 1,dir>0 and 2 or 1)) end
@@ -1706,16 +1794,12 @@ local menu80=(function()
         local pt=call(panel,"get_GlobalPosition")
         return pt and math.abs(pt.x-x)<=34 and math.abs(pt.y-y)<=33
     end
+    -- Descending left edges of native footer buttons, in viewport units.
+    local ab={{1786,"B"},{1680,"A"}}
+    local singleFooter={{1680,"A"}}
+    local footers={[1]=ab,[2]=ab,[10]={ab[1],ab[2],{1570,"Y"}}}
     local function navigation(m,p,prev)
         local x,y=p.x,p.y
-        if m.k==10 then
-            if y>=1008 and y<=1080 and x>=1570 and x<=1910 then
-                lock=frame+8
-                send(p.ticket,x<1680 and "Y" or x<1786 and "A" or "B")
-                return true
-            end
-            return false
-        end
         if m.slots and y>=976 and y<=1080 and x>=1672 and x<=1910 then
             local empty=visible(get(m.selected,"_Txt_NoData"))
             local filled=visible(get(m.selected,"_Pnl_Detail")) or visible(get(m.selected,"_Txt_PlName"))
@@ -1729,33 +1813,26 @@ local menu80=(function()
             local bottom=y>=1024
             if empty and not bottom then return true end
             local action=not empty and bottom and "Y" or (x<1786 and "A" or "B")
-            lock=frame+8
-            send(p.ticket,action)
+            commit(p.ticket,action)
             return true
         end
-        if startup88 and m.k==5 and y>=1008 and x>=1680 and x<=1910 then
-            local single=call(m.l,"get_ItemCount")==1
-            lock=frame+8
-            send(p.ticket,(single or x<1786) and "A" or "B")
-            return true
+        local footer=footers[m.k]
+        if startup88 and m.k==5 then footer=call(m.l,"get_ItemCount")==1 and singleFooter or footers[1] end
+        if footer and y>=1008 and y<=1080 and x<=1910 then
+            for _,button in ipairs(footer) do
+                if x>=button[1] then commit(p.ticket,button[2]);return true end
+            end
         end
-        -- Quest counter only. Coordinates are relative to the 1080p game viewport.
-        if m.k==1 or m.k==2 then
-            if y>=1008 and y<=1080 and x>=1680 and x<=1910 then
-                lock=frame+8
-                send(p.ticket,x<1786 and "A" or "B")
+        if m.k==10 then return false end
+        if m.k==1 then
+            -- Shoulder buttons change the book independently of list paging.
+            if x>=867 and x<=958 and math.abs(y-424)<=60 then
+                turn(p.ticket,"lr",-1)
                 return true
             end
-            if m.k==1 then
-                -- Shoulder buttons change the book. The footer uses D-pad instead.
-                if x>=867 and x<=958 and math.abs(y-424)<=60 then
-                    turn(p.ticket,"lr",-1)
-                    return true
-                end
-                if x>=1805 and x<=1920 and math.abs(y-559)<=60 then
-                    turn(p.ticket,"lr",1)
-                    return true
-                end
+            if x>=1805 and x<=1920 and math.abs(y-559)<=60 then
+                turn(p.ticket,"lr",1)
+                return true
             end
         end
         local t=m.tabs
@@ -1820,7 +1897,7 @@ local menu80=(function()
     end
 
     local function gesture(m,ticket,axis,n,x,y)
-        if m.k==10 then return end
+        if m.dialog or m.k==10 then return end
         armed=nil;moving=nil
         if not m.tree and m.k~=1 and x and y then
             local t=m.tabs
@@ -1880,51 +1957,7 @@ local menu80=(function()
         d.sent=frame
     end
 
-    local function center(o)
-        local p=call(o,"get_GlobalPosition")
-        if not p then return end
-        local sz=call(o,"get_Size")
-        local cp=tonumber(call(o,"get_ControlPoint")) or 5
-        local scale=call(o,"get_GlobalScale")
-        return p.x+(1-cp%4)*(sz and sz.w or 0)*(scale and scale.x or 1)/2,
-               p.y+(1-math.floor(cp/4))*(sz and sz.h or 0)*(scale and scale.y or 1)/2
-    end
-    local function choice(m,x,y)
-        local ok,a,b=pcall(center,m.yes)
-        local ok2,c,d=pcall(center,m.no)
-        if ok and ok2 and a and c and c-a>=100 and c-a<=500 and math.abs(b-d)<40 then
-            local w=math.min(110,(c-a)/2-5)
-            if math.abs(x-a)<=w and math.abs(y-b)<=32 then return 0 end
-            if math.abs(x-c)<=w and math.abs(y-d)<=32 then return 1 end
-        elseif y>=603 and y<=674 then
-            -- Two- and three-line 1080p dialogs without accessible text bounds.
-            if x>=790 and x<=954 then return 0 end
-            if x>=966 and x<=1130 then return 1 end
-        end
-    end
-    local waiting
-    local function answer(m,raw)
-        if m.focus==nil then waiting=nil;return end
-        if raw then
-            waiting=nil
-            local t,g,x,y=raw:match("^(%d+) (%d+) (%d+) (%d+)$")
-            if tonumber(g)~=epoch or frame<lock then return end
-            local dest=choice(m,tonumber(x),tonumber(y))
-            if dest==nil or disabled(dest==0 and m.yes or m.no) then return end
-            t=tonumber(t)
-            if dest==m.focus then send(t,"A");lock=frame+12;return end
-            send(t,dest==0 and "L" or "R")
-            waiting={t=t,dest=dest,ack=epoch.." "..t.." "..serial.."!",untilFrame=frame+24}
-        end
-        local p=waiting
-        if not p then return end
-        if frame>p.untilFrame then waiting=nil;return end
-        if fs.read("menu82done.txt")~=p.ack or m.focus~=p.dest then p.stable=nil;return end
-        if not p.stable then p.stable=true;return end
-        waiting=nil
-        if disabled(p.dest==0 and m.yes or m.no) then return end
-        send(p.t,"A");lock=frame+12
-    end
+
     local function handle(m,raw)
         local seq,gen,axis,n,startX,startY=raw:match("^(%d+) (%d+) ([PHV]) (%-?%d+) ?(%d*) ?(%d*)$")
         if seq then
@@ -1938,17 +1971,13 @@ local menu80=(function()
         armed=nil;moving=nil
         if frame<lock then return end
         local p={ticket=tonumber(ticket),x=tonumber(x),y=tonumber(y)}
-        if navigation(m,p,prev) then return end
+        if not m.dialog and navigation(m,p,prev) then return end
         p.id,p.t=target(m,p.x,p.y)
         if p.id==nil then return end
         local path,pos=locate(m,p)
         if not path or #path>24 then return end
-        if path=="" and prev and prev.id==p.id and p.ticket==prev.ticket+1 then
-            if not canConfirm(m,p) then return end
-            lock=frame+8
-            send(p.ticket,"A")
-            return
-        end
+        local repeatTap=prev and prev.id==p.id and p.ticket==prev.ticket+1
+        if path=="" and (m.dialog or repeatTap) then confirm(m,p);return end
         armed={id=p.id,ticket=p.ticket}
         if #path>0 then pulse(p,path,pos) end
     end
@@ -1960,7 +1989,6 @@ local menu80=(function()
         if not ok then m=nil end
         local new=m and m.key or ""
         if new~=key then
-            waiting=nil
             if moving and moving.tab and m and m.tabs and m.name and moving.name==m.name then
                 key=new;armed=nil
             else key=new;epoch=epoch+1;armed=nil;moving=nil;drag=nil;lock=0 end
@@ -1969,17 +1997,12 @@ local menu80=(function()
         if state~=output or (m and frame%30==0) then fs.write("menu80.txt",state);output=state end
         if not m then return end
         local raw=fs.read("menu80tap.txt")
-        if m.k==11 then
-            local fresh=raw and raw~=last and raw or nil
-            if fresh then last=fresh end
-            answer(m,fresh)
-            return
-        end
         if raw and raw~=last then last=raw;handle(m,raw) end
         advance(m)
         scrollTree(m)
     end
 end)()
+
 
 re.on_pre_application_entry("BeginRendering",function()
     frame=frame+1
