@@ -2,6 +2,7 @@
 
 各版安装包、更新说明和 SHA-256 见对应发布页。建议安装最新版。
 
+- [v8.17 · 远程武器准星修复](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.17)　修复武器状态栏移动导致的准星右偏。弓、轻弩和重弩的准星保留游戏原生位置，弹药等状态栏单独调整。
 - [v8.16 · 菜单返回与 A/B 修复](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.16)　修复道具箱等菜单确定和返回失效。轻点标题左侧图标返回，长按左上角仍可调出手柄。
 - [v8.15 · 通用菜单点按](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.15)　在识别到的菜单中隐藏虚拟手柄，读取游戏底部按键提示，支持多行操作。
 - [v8.14 · 道具箱和装备](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.14)　支持设施子菜单、道具袋与道具箱网格、装备列表及专用操作提示。

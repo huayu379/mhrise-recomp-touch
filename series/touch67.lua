@@ -7,7 +7,6 @@ local PARTS = {
     {"minimap", {"hud_mapwindow_*"}, ""},
     {"shortcuts", {"hud_circleshortcut"}, "pnl_Customshortcut"},
     {"buffs", {"hud_LevelBuff"}, "pnl_LevelBuffList"},
-    {"weapon_gauge", {"*Gauge", "hud_Ham"}, ""},
     {"frost", {"hud_Frost_MR"}, "pnl_Frost_MR"},
 }
 local found = {}    -- {part id, gui, view, panel, key} for each part's panel in the scene now
@@ -26,7 +25,6 @@ local function matches(name, patterns)
     for _, p in ipairs(patterns) do
         if p == name then return true end
         if p:sub(-1) == "*" and name:sub(1, #p - 1) == p:sub(1, -2) then return true end
-        if p:sub(1, 1) == "*" and #name >= #p - 1 and name:sub(-(#p - 1)) == p:sub(2) then return true end
     end
     return false
 end
@@ -175,6 +173,40 @@ local function add(id,panel)
     local e={id=id,panel=panel,key=key}
     found[#found+1]=e
     return e
+end
+-- Weapon views can also own world-space aiming controls. Translate only
+-- the status branch. Unknown weapons and missing panels stay native.
+local weaponStatus={
+    Bowgun={"_BowgunBulletPanel","_BowgunSpecialPosPanel"},
+    I_Glaive={"pnl_I_Gla_Top"},
+    C_Axe={"<C_Axe>k__BackingField"},
+    D_Bld={"_pnl_D_Blade_Top"},
+    G_Lan={"_G_LanPanel"},
+    Ham={"_HamPanel"},
+    Horn={"_pnl_Horn"},
+    L_Swd={"_pnl_L_Swd"},
+    S_Axe={"_pnl_S_Axe"}
+}
+local function bindWeaponStatus(scene)
+    for weapon,names in pairs(weaponStatus) do
+        pcall(entries,scene,"GuiHud_Weapon_"..weapon,function(o)
+            local panels={}
+            for _,name in ipairs(names) do
+                local panel=field(o,name)
+                local key=call(panel,"get_address")
+                if key then panels[key]=panel end
+            end
+            -- Nested status panels inherit the outer translation.
+            for _,panel in pairs(panels) do
+                local parent=call(panel,"get_Parent")
+                for depth=1,16 do
+                    if not parent then add("weapon_gauge",panel);break end
+                    if panels[call(parent,"get_address")] then break end
+                    parent=call(parent,"get_Parent")
+                end
+            end
+        end)
+    end
 end
 local function children(p)
     local out={}
@@ -335,6 +367,7 @@ local function bind()
         end
     end)
     pcall(entries,scene,"GuiHud_TgCamera",targets)
+    bindWeaponStatus(scene)
 end
 local function icons(e)
     if not visible(e) then return end
