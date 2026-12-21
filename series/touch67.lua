@@ -1114,8 +1114,9 @@ local menu80=(function()
         end
         local menu=get(s,"_FacilityCommonMenu")
         local entry=menus(s,"_scrL_WeaponList _scrL_ArmorList _scrL_EquipTypeList")
-            or list(menu,"_TopSubMenuList",6)
         if entry then return entry end
+        local submenu=list(menu,"_TopSubMenuList",6)
+        if submenu then submenu.standardAB=true;return submenu end
         local top=get(menu,"_TopMenuList")
         if visible(top) then return screen(3,"smith",top,nil,state) end
     end
@@ -1312,6 +1313,7 @@ local menu80=(function()
                 m.footer={x=960,y=927,w=125}
                 m.tabs={x=697,y=186,w=277,h=53,n=3,keys="zt",index=number(property(get(o,"_MainWindowCtrl"),"TabIndex")),left=500,right=1410}
             end
+            m.standardAB=a.path:match("_TopMenuList$") or a.path:match("_TopSubMenuList$")
             m.modal=a.path:find("SubSelect") or a.path:find("TopSubMenu") or a.path:find("SubWindow")
             m.pager=pager
             choices[#choices+1]=m
@@ -1637,8 +1639,9 @@ local menu80=(function()
                         local cx=pos.x+(1-cp%4)*w/2
                         local cy=pos.y+(1-math.floor(cp/4))*h/2
                         if cy>=900 and cy<=1080 and w>0 and h>0 and h<=75 then
-                            found=true
                             local dx,dy=x-cx,y-cy
+                            -- An unrelated row must not disable the bottom-right fallback.
+                            if (math.abs(dy)<=24 or cy>=1024) and cx+w/2>=1680 and cx-w/2<=1910 then found=true end
                             local distance=dx*dx+4*dy*dy
                             if dx>=-w/2-34 and dx<=w/2+8 and math.abs(dy)<=24 and distance<score then
                                 best=call(o,"get_Enabled")~=false and lineKey(raw,dx+w/2,w) or nil
@@ -2032,10 +2035,13 @@ local menu80=(function()
     -- Descending left edges of native footer buttons, in viewport units.
     local ab={{1786,"B"},{1680,"A"}}
     local singleFooter={{1680,"A"}}
-    local footers={[1]=ab,[2]=ab,[10]={ab[1],ab[2],{1570,"Y"}},[12]=ab}
+    local footers={[1]=ab,[2]=ab,[3]=ab,[4]=ab,[10]={ab[1],ab[2],{1570,"Y"}}}
     local function navigation(m,p,prev)
         local x,y=p.x,p.y
-        if not m.slots and not m.panes and (m.k==12 or not footers[m.k]) and not startup88 and y>=900 then
+        -- A facility list and a legend-only page can both use direct mode.
+        -- Only the former has a known A/B layout.
+        local footer=footers[m.k] or (m.standardAB or m.k==12 and m.l) and ab
+        if not m.slots and not m.panes and not footer and not startup88 and y>=900 then
             local ok,action,hasLegend=pcall(hints.lookup,x,y)
             if ok and action then commit(p.ticket,action);return true end
             if y>=1008 and y<=1080 and x>=1680 and x<=1910 then
@@ -2068,7 +2074,6 @@ local menu80=(function()
             commit(p.ticket,action)
             return true
         end
-        local footer=footers[m.k]
         if startup88 and m.k==5 then footer=call(m.l,"get_ItemCount")==1 and singleFooter or footers[1] end
         if footer and y>=1008 and y<=1080 and x<=1910 then
             for _,button in ipairs(footer) do
@@ -2223,6 +2228,12 @@ local menu80=(function()
         armed=nil;moving=nil
         if frame<lock then return end
         local p={ticket=tonumber(ticket),x=tonumber(x),y=tonumber(y)}
+        -- Title emblem only. Never pass a tap through a foreground dialog.
+        if not startup88 and not m.dialog and not m.slots
+            and p.x>=20 and p.x<=122 and p.y>=24 and p.y<=130 then
+            commit(p.ticket,"B")
+            return
+        end
         local buttons=m.dialog and m.dialog.buttons or m.nativeButtons
         if buttons then
             for _,b in ipairs(buttons) do
