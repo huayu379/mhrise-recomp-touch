@@ -954,6 +954,7 @@ local menu80=(function()
     end
     -- V8.5 screen layouts. Geometry is measured in game coordinates; controller
     -- bindings supply the cursor and the page key indicated by the original UI.
+    layouts.freeSide={x=397,y=260,w=730,h=69,cols=1,rows=8}
     layouts.start={x=228,y=355,w=337,h=39,cols=1,rows=16}
     layouts.material={x=681,y=298,w=638,h=50,cols=1,rows=8}
     layouts.armor={x=1067,y=240,w=75,h=141,cols=5,rows=5}
@@ -1359,6 +1360,15 @@ local menu80=(function()
             if entry then entry.k=5;return entry end
             if call(c,"isOpen")==true then return end
         end
+        -- The reward sheet and the counter can both remain open behind this list.
+        local free=obj("GuiFreeSideList") or property(gm,"refGuiFreeSideList")
+        if free and call(free,"isOpen")==true and call(free,"get_pauseSelfUpdate")~=true then
+            local l=get(free,"_FreeSideListScroll")
+            if visible(l) then
+                local cur=get(free,"MenuListCursor")
+                return screen(10,"freeSide",l,cur)
+            end
+        end
         local open={}
         for _,a in ipairs(extra) do
             local k=a[1]
@@ -1669,6 +1679,14 @@ local menu80=(function()
     end
     local function navigation(m,p,prev)
         local x,y=p.x,p.y
+        if m.k==10 then
+            if y>=1008 and y<=1080 and x>=1570 and x<=1910 then
+                lock=frame+8
+                send(p.ticket,x<1680 and "Y" or x<1786 and "A" or "B")
+                return true
+            end
+            return false
+        end
         if m.slots and y>=976 and y<=1080 and x>=1672 and x<=1910 then
             local empty=visible(get(m.selected,"_Txt_NoData"))
             local filled=visible(get(m.selected,"_Pnl_Detail")) or visible(get(m.selected,"_Txt_PlName"))
@@ -1773,6 +1791,7 @@ local menu80=(function()
     end
 
     local function gesture(m,ticket,axis,n,x,y)
+        if m.k==10 then return end
         armed=nil;moving=nil
         if not m.tree and m.k~=1 and x and y then
             local t=m.tabs
