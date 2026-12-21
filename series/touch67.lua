@@ -998,14 +998,16 @@ local menu80=(function()
             local a=get(o,"_SlotArray")
             local index=get(o,"_CurrentSlotNo")
             if not a or type(index)~="number" then return end
-            local slots={}
+            local slots,selected={},nil
             for i,v in ipairs(a:get_elements()) do
+                if i==index+1 then selected=v end
                 local panel=get(v,"_Pnl_Slot")
                 if not panel then return end
                 slots[i]=panel
             end
             if visible(slots[index+1]) then
-                return {k=6,key=k,slots=slots,owner=o}
+                -- Kind 5 delegates footer taps to Lua instead of Android's fixed A/B strip.
+                return {k=5,key=k,slots=slots,owner=o,selected=selected}
             end
         elseif k=="GuiUpdateInfoWindow" or k=="GuiPointShopPointGetMenu" then
             local pager=get(o,"_NumDisplayCtrl") or property(o,"MaterialSelectPageNum_LR_Display")
@@ -1667,6 +1669,23 @@ local menu80=(function()
     end
     local function navigation(m,p,prev)
         local x,y=p.x,p.y
+        if m.slots and y>=976 and y<=1080 and x>=1672 and x<=1910 then
+            local empty=visible(get(m.selected,"_Txt_NoData"))
+            local filled=visible(get(m.selected,"_Pnl_Detail")) or visible(get(m.selected,"_Txt_PlName"))
+            if not empty and not filled then
+                local slot=call(get(m.owner,"_SlotDataArray"),"get_element",get(m.owner,"_CurrentSlotNo"))
+                local name=get(slot,"_HunterName")
+                if type(name)~="string" then return true end
+                empty=name==""
+            end
+            -- 1080p row centres 1000 (occupied only) and 1047.
+            local bottom=y>=1024
+            if empty and not bottom then return true end
+            local action=not empty and bottom and "Y" or (x<1786 and "A" or "B")
+            lock=frame+8
+            send(p.ticket,action)
+            return true
+        end
         if startup88 and m.k==5 and y>=1008 and x>=1680 and x<=1910 then
             local single=call(m.l,"get_ItemCount")==1
             lock=frame+8

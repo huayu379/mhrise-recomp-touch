@@ -2,6 +2,7 @@
 
 各版安装包、更新说明和 SHA-256 见对应发布页。建议安装最新版。
 
+- [v8.9 · 存档操作提示](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.9)　区分已有存档和空位，按画面位置响应确定、返回和重新编辑角色。
 - [v8.8 · 启动流程点按](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.8)　适配自动保存提示、标题和角色选择流程，处理加载期间的界面切换。
 - [v8.7 · 任务柜台操作](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.7)　可点按任务柜台的确定、返回和翻页区域，减少手柄按键遮挡。
 - [v8.6 · 扩展菜单适配](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.6)　扩展商店、食堂、存档等界面的列表、标签和分页操作，区分筛选与翻页。
