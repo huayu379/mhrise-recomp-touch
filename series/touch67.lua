@@ -1657,6 +1657,25 @@ local menu80=(function()
     end
     local function navigation(m,p,prev)
         local x,y=p.x,p.y
+        -- Quest counter only. Coordinates are relative to the 1080p game viewport.
+        if m.k==1 or m.k==2 then
+            if y>=1008 and y<=1080 and x>=1680 and x<=1910 then
+                lock=frame+8
+                send(p.ticket,x<1786 and "A" or "B")
+                return true
+            end
+            if m.k==1 then
+                -- Shoulder buttons change the book. The footer uses D-pad instead.
+                if x>=867 and x<=958 and math.abs(y-424)<=60 then
+                    turn(p.ticket,"lr",-1)
+                    return true
+                end
+                if x>=1805 and x<=1920 and math.abs(y-559)<=60 then
+                    turn(p.ticket,"lr",1)
+                    return true
+                end
+            end
+        end
         local t=m.tabs
         if t and math.abs(y-t.y)<=t.h/2 then
             if math.abs(x-t.left)<36 or math.abs(x-t.right)<36 then
