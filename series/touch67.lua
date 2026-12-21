@@ -663,9 +663,12 @@ local menu80=(function()
         q="snow.gui.fsm.questcounter.GuiQuestCounterMenu",
         s="snow.gui.fsm.smithy.GuiSmithy",
         c="snow.gui.GuiCommonSelectWindow"}
-    local live,discovered={},{}
+    local live,discovered,opened,once,reverse={},{},{},{},{}
     local function remember(k,obj)
-        if obj then live[k]={o=obj,at=frame} end
+        if obj then
+            if once[k] or not live[k] or frame-live[k].at>5 then opened[k]=frame end
+            live[k]={o=obj,at=frame}
+        end
     end
     local function installMenu(k,method)
         local t=sdk.find_type_definition(names[k])
@@ -676,58 +679,158 @@ local menu80=(function()
     end
     for k in pairs(names) do pcall(installMenu,k,k=="c" and "updateInput" or "lateUpdate") end
     local extra={
-        {"GuiStartMenu","snow.gui.fsm.startmenu.GuiStartMenu","_ScrLSubWindowList _MenuList _IconMenuList",true},
-        {"GuiQuestMapDetailWindow","snow.gui.GuiQuestMapDetailWindow","MapFastTravelList MapBossList MapIconCategorySquareList",true},
-        {"GuiLobbyHudMapWindow","snow.gui.GuiLobbyHudMapWindow","_FacilityCommonMenuCtrl._TopSubMenuList _FacilityCommonMenuCtrl._TopMenuList",true},
-        {"GuiKitchen_BBQ","snow.gui.GuiKitchen_BBQ","_scrL_Item",true},
-        {"GuiKitchen","snow.gui.fsm.kitchen.GuiKitchen","_ScrLMysetList _ScrGDangoMenuList _KitchenFacilityCommonMenu._TopSubMenuList _KitchenFacilityCommonMenu._TopMenuList",true},
-        {"GuiItemShop","snow.gui.fsm.itemshop.GuiItemShop","_BuyWindow._ScrLItemList _FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",true},
-        {"GuiPointShop","snow.gui.fsm.pointshop.GuiPointShop","_BuyWindow._ScrLItemList _FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",true},
-        {"GuiQuestCounterMR","snow.gui.GuiQuestCounterMR","_scrL_QuestTypeList",true},
-        {"GuiQuestBoard","snow.gui.GuiQuestBoard","_scrL_QuestBoard",true},
-        {"GuiOptionWindow","snow.gui.GuiOptionWindow","_scrL_MainOption _scrL_InitOption <_TopMenu>k__BackingField._TopSubMenuList <_TopMenu>k__BackingField._TopMenuList",false},
-        {"GuiTradeCenter","snow.gui.GuiTradeCenter","_scrL_TradeList _FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList",true},
-        {"GuiRoomService","snow.gui.fsm.roomservice.GuiRoomService","_scrL_ChangeBGMList _scrL_BGMList scrL_AntiqueItemList _FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",false},
-        {"GuiOtomoSmithy","snow.gui.fsm.otomosmithy.GuiOtomoSmithy","_ScrLOtomoSmithyEquipMakeSeriesEquipList _ScrLOtomoSmithyEquipMakeSeriesList _ScrLOtomoSmithyOtomoList _OtomoSmithyFacilityCommonMenu._TopSubMenuList _OtomoSmithyFacilityCommonMenu._TopMenuList",true},
-        {"GuiOtomoHire","snow.gui.fsm.otomohire.GuiOtomoHire","_OtomoHireFacilityCommonMenu._TopSubMenuList _OtomoHireFacilityCommonMenu._TopMenuList",true},
-        {"GuiSideQuestRequestMenu","snow.gui.GuiSideQuestRequestMenu","_FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList _FacilityCommonMenuSecond._TopSubMenuList _FacilityCommonMenuSecond._TopMenuList",true},
-        {"GuiOtomoParkGuide","snow.gui.GuiOtomoParkGuide","_FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList",true},
-        {"GuiOtomoSpyUnitTitleMenu","snow.gui.fsm.otomospy.GuiOtomoSpyUnitTitleMenu","_FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",true},
-        {"GuiOtomoBoard","snow.gui.fsm.otomoboard.GuiOtomoBoard","_OtomoBoardFacilityCommonMenu._TopSubMenuList _OtomoBoardFacilityCommonMenu._TopMenuList",true},
-        {"GuiItemBoxMenu","snow.gui.fsm.itembox.GuiItemBoxMenu","_FacilityMenu._TopSubMenuList _FacilityMenu._TopMenuList",true},
-        {"GuiPostMan","snow.gui.fsm.postman.GuiPostMan","_TopMenuCtl._TopSubMenuList _TopMenuCtl._TopMenuList _FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList",true},
-        {"GuiMysteryLabo","snow.gui.labo.GuiMysteryLabo","_TopMenuCtl._TopSubMenuList _TopMenuCtl._TopMenuList",true},
-        {"GuiTrainingCounter","snow.gui.fsm.trainingcounter.GuiTrainingCounter","_FacilitycCommonMenu._TopSubMenuList _FacilitycCommonMenu._TopMenuList",true},
-        {"GuiKitchenTable","snow.gui.fsm.kitchen.GuiKitchenTable","_KitchenTableFacilityCommonMenu._TopSubMenuList _KitchenTableFacilityCommonMenu._TopMenuList",true},
-        {"GuiHyakuryuItemShop","snow.gui.fsm.hyakuryuitemshop.GuiHyakuryuItemShop","_FacilityCommonMenu._TopSubMenuList _FacilityCommonMenu._TopMenuList",true},
-        {"GuiCamp","snow.gui.fsm.camp.GuiCamp","_CampFacilityCommonMenu._TopSubMenuList _CampFacilityCommonMenu._TopMenuList",true},
+        {"GuiCommonDialogWindow","snow.gui.GuiCommonDialogWindow","_DialogList","doOpen",120},
+        {"c","snow.gui.GuiCommonSelectWindow","_ScrollListCtrl._scrL_List _scrL_ChoiceList","doOpen",120},
+        {"GuiSmithyCategoryWindow","snow.gui.fsm.smithy.GuiSmithyCategoryWindow","<CategoryMaterialCursor>k__BackingField._scrL_List _ScrLCategoryMaterial","lateUpdate",110},
+        {"GuiChatMenu","snow.gui.GuiChatMenu","+_MainWindowCtrl._ScrollGridFixedPhraseCtrl._scrL_Grid +_MainWindowCtrl._ScrollGridStampCtrl._scrL_Grid +_MainWindowCtrl._ScrollGridActionCtrl._scrL_Grid +_MainWindowCtrl._ScrollGridFixedPhraseEdit._scrL_Grid +_MainWindowCtrl._ScrollGridFixedPhraseAuto._scrL_Grid _MainWindowCtrl._MenuListSpeechTarget._scrL_List _MainWindowCtrl._MenuListActionSelect._scrL_List","lateUpdate",100},
+        {"GuiMixMenu","snow.gui.fsm.mix.GuiMixMenu","ListSubSelectWindow._ScrLSubSelectList guiListSubWindowList_scrL SubSelectWindow._ScrLSubSelectList guiSubWindowList_scrL <itemMixListWindow>k__BackingField._ScrollListMixItemList guiMixMenuList_ItemList_scrL <itemMixListWindow>k__BackingField._ScrollListMixCatTab guiMixMenuList_CatTab_scrL","lateUpdate",95},
+        {"GuiItemBoxEquipChangeWindow","snow.gui.fsm.equipchange.GuiItemBoxEquipChangeWindow","+_WeaponTypeSelectSubMenu._TopMenuGridList +_PlayerEquipBoxCtrl._EquipBoxGridCursorCtrl._scrL_Grid +@equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell._PlayerEquipBoxCtrl._EquipBoxGridCursorCtrl._scrL_Grid +_SameEquipListGrid _MyEquipScrList _PlayerEquipList._scrollList _EquipChangeArmorList +_EquipSearch._SearchElementTypeListGrid +_EquipSearch._SearchSortTypeListGrid +_EquipSearch._SearchWeaponTypeListGrid _EquipSearch._SearchBonusList _EquipSearch._SearchSlotLvList _EquipSearch._SearchHyakuryuSlotLvList _EquipSearch._SearchLockList _EquipSearch._SearchMysteryTalismanList _EquipSearch._SearchSlotList _EquipSearch._SearchSkillList +_PlayerEquipBoxCtrl._ScrGEquipBoxList @equipchange.GuiEquipChangeFsmManager/_GuiOverWearChange._BodyPartsScrList._scrollList @equipchange.GuiEquipChangeFsmManager/_GuiOverWearChange._OverWearScrList +@equipchange.GuiEquipChangeFsmManager/_GuiOverWearChange._OverIconGridList +@equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchElementTypeListGrid +@equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchSortTypeListGrid +@equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchWeaponTypeListGrid @equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchBonusList @equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchSlotLvList @equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchHyakuryuSlotLvList @equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchLockList @equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchMysteryTalismanList @equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchSlotList @equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchSkillList +@equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell._EquipChangeWeaponListGrid +@equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell._PlayerEquipBoxCtrl._ScrGEquipBoxList _EquipChangeArmorTabList _EquipChangeArmorTabListMR _EquipChangeArmorTabListOrg _EquipSearch._SearchTabList @equipchange.GuiEquipChangeFsmManager/_GuiOverWearChange._OverWearScrListTabList @equipchange.GuiEquipChangeFsmManager/_GuiOverWearChange._OverWearScrListTabList_MR @equipchange.GuiEquipChangeFsmManager/_GuiOverWearChange._OverWearScrListTabList2_MR @equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell.equipSearch._SearchTabList","lateUpdate",80},
+        {"q","snow.gui.fsm.questcounter.GuiQuestCounterMenu","_SortSearchListWindow._ScrLSortSearchList _SortSearchListWindow._SubScrLSortSearchList _scrL_SubWindow_List _scrL_QuestList _scrL_QuestTypeList _scrL_QuestTypeList2 _ArenaPrepareCounter._ScrArenaCounterList _ArenaPrepareCounter._ScrMemberList _ArenaPrepareCounter._ScrEquipList _ArenaPrepareCounter.CommonEquipList._scrollList _scrL_ConditionSetting _ArenaPrepareCounter._ScrWeaponIconList","doOpen",20},
+        {"s","snow.gui.fsm.smithy.GuiSmithy","_FacilityCommonMenu._TopSubMenuList +_WeaponSubMenu._TopMenuGridList _SubSelectWindow._ScrLSubSelectList _scr_SubArmorCreateSubMenuList _SortSearchListWindow._ScrLSortSearchList _SortSearchListWindow._SubScrLSortSearchList _BuyInsectMenu._ListCtrl._scrL_List <PlayerArmorSeriesListCtrl>k__BackingField._scrL_List +<SameWeaponBoxSelectCtrl>k__BackingField._scrL_Grid _SmithyWeaponListCtrl._scrL_List +_scrG_SameEquipList _scrL_MaterialList _scrL_EquipTypeList _scrL_ArmorList _scrL_WeaponList +_ColorWindow._Panel_colorPreset +_ColorWindow._Panel_colorPresetShort _scrL_TabList _ScrLArmorRecipeSkillList _FacilityCommonMenu._TopMenuList","doOpen",20},
+        {"GuiArenaCounter","snow.gui.GuiArenaCounter","_ArenaCounter._ScrArenaCounterList _ArenaCounter._ScrMemberList _ArenaCounter._ScrEquipList _ArenaCounter.CommonEquipList._scrollList _ArenaCounter._ScrWeaponIconList","doOpen",0},
+        {"GuiBasicControls","snow.gui.GuiBasicControls","_parts.<ScrLLeft>k__BackingField._scrlList _parts.<ScrLRight>k__BackingField._scrlList","doOpen",0},
+        {"GuiBulletDetail","snow.gui.GuiBulletDetail","+_BulletDetailTypeIconList _BulletDetailList","doOpen",0},
+        {"GuiChatLog","snow.gui.GuiChatLog","_ColorOptionCtrl._SettingListCtrl._scrL_List +_ColorOptionCtrl._ColorSelectGridCtrl._scrL_Grid _ColorOptionCtrl._scrL_ColorOption +_ColorOptionCtrl._scrG_ColorBtn _scrL_Filter _scrL_Tab","doOpen",0},
+        {"GuiCommonTutorialWindow","snow.gui.GuiCommonTutorialWindow","_HunterTipsListCtrl._scrL_List _PanelListCtrl._Scr_List","doOpen",0},
+        {"GuiConnectList","snow.gui.GuiConnectList","_SubSelectWindow._ScrLSubSelectList +_ConnectListCtrl._scrL_Grid _InvitationSelectCtrl._scrL_List _ConnectInviteListCtrl._scrL_List _ConnectDescSelectCtrl._scrL_List _ConnectAutoInviteSelectCtrl._scrL_List","doOpen",0},
+        {"GuiDLCInfo","snow.gui.GuiDLCInfo","_DlcListWindow._SortWindow._scrL_List _DlcListWindow._scrL_List _scrL_DLC_OpenList _InfoWindow._scrL_List _GetInfoWindow._scrL_List","doOpen",0},
+        {"GuiDangoLog","snow.gui.GuiDangoLog","_ScrLStatusList _ScrLSkillList","doOpen",0},
+        {"GuiDecoConfirmSell","snow.gui.GuiDecoConfirmSell","_GuiDecoMakeSearch._DecoSearchWindow._ScrLDecoSearchRareList _GuiDecoMakeSearch._DecoSearchWindow._ScrLDecoSearchDecoLevelList _GuiDecoMakeSearch._DecoSearchWindow._ScrLDecoSearchWishList _GuiDecoMakeSearch._DecoSearchWindow._ScrLDecoSearchWindowTabList +_GuiDecoMakeSearch._SkillListWindow._SkillListGridCursor._scrL_Grid +_EquipBoxGridList +_GuiDecoMakeSearch._SkillListWindow._ScrGSkillList","doOpen",0},
+        {"GuiDecoMake","snow.gui.GuiDecoMake","_SubSelectWindow._ScrLSubSelectList _DecoSearch._DecoSearchWindow._ScrLDecoSearchRareList _DecoSearch._DecoSearchWindow._ScrLDecoSearchDecoLevelList _DecoSearch._DecoSearchWindow._ScrLDecoSearchWishList _DecoSearch._DecoSearchWindow._ScrLDecoSearchWindowTabList _DecoListWindow._CursorCtrl._scrL_List +_DecoSearch._SkillListWindow._SkillListGridCursor._scrL_Grid _ScrLMaterialList _ScrLDecoList _DecoListWindow._ScrLDecoListWindowList _ScrLCategoryList +_ScrGCategorySkillList +_DecoSearch._SkillListWindow._ScrGSkillList","doOpen",0},
+        {"GuiEquipColorChange","snow.gui.GuiEquipColorChange","_EquipScrList _SubEquipScrList +_EquipColorPanel_colorPresetGrid +SetAllColorWindow._Panel_colorPreset +SetAllColorWindow._Panel_colorPresetShort +SetColorWindow1._Panel_colorPreset +SetColorWindow1._Panel_colorPresetShort +SetColorWindow2._Panel_colorPreset +SetColorWindow2._Panel_colorPresetShort +HeadAllColorWindow._Panel_colorPreset +HeadAllColorWindow._Panel_colorPresetShort +HeadColorWindow1._Panel_colorPreset +HeadColorWindow1._Panel_colorPresetShort +HeadColorWindow2._Panel_colorPreset +HeadColorWindow2._Panel_colorPresetShort +ChestAllColorWindow._Panel_colorPreset +ChestAllColorWindow._Panel_colorPresetShort +ChestColorWindow1._Panel_colorPreset +ChestColorWindow1._Panel_colorPresetShort +ChestColorWindow2._Panel_colorPreset +ChestColorWindow2._Panel_colorPresetShort +ArmAllColorWindow._Panel_colorPreset +ArmAllColorWindow._Panel_colorPresetShort +ArmColorWindow1._Panel_colorPreset +ArmColorWindow1._Panel_colorPresetShort +ArmColorWindow2._Panel_colorPreset +ArmColorWindow2._Panel_colorPresetShort +WaistAllColorWindow._Panel_colorPreset +WaistAllColorWindow._Panel_colorPresetShort +WaistColorWindow1._Panel_colorPreset +WaistColorWindow1._Panel_colorPresetShort +WaistColorWindow2._Panel_colorPreset +WaistColorWindow2._Panel_colorPresetShort +LegAllColorWindow._Panel_colorPreset +LegAllColorWindow._Panel_colorPresetShort +LegColorWindow1._Panel_colorPreset +LegColorWindow1._Panel_colorPresetShort +LegColorWindow2._Panel_colorPreset +LegColorWindow2._Panel_colorPresetShort +HSVColorWindowList[]._Panel_colorPreset +HSVColorWindowList[]._Panel_colorPresetShort","doOpen",0},
+        {"GuiFreeSideList","snow.gui.GuiFreeSideList","_FreeSideListScroll _QuesrTypeScroll","doOpen",0},
+        {"GuiFriendList","snow.gui.GuiFriendList","_SubMenuCtrl._ScrLSubSelectList +_ScrollGridCtrl._scrL_Grid","doOpen",0},
+        {"GuiGoodList","snow.gui.GuiGoodList","_SubMenuCtrl._ScrLSubSelectList _ScrollListCtrl._scrL_List _HallSearchResultListCtrl._scrL_SearchList_MR _HallSearchResultListCtrl._scrL_SearchListLocal_MR _HallSearchResultListCtrl._scrL_CurrentSearchList","doOpen",0},
+        {"GuiGuildCard","snow.gui.GuiGuildCard","_GuildCardEditCtrl._Page1._SelectWindow._SelectListCtrl._scrL_List _GuildCardEditCtrl._Page1._SelectWindow._StarListCtrl._scrL_List _GuildCardEditCtrl._Page2._SelectWindow._SelectListCtrl._scrL_List _GuildCardEditCtrl._Page2._SelectWindow._StarListCtrl._scrL_List _GuildCardEditCtrl._Page3._SelectWindow._SelectListCtrl._scrL_List _GuildCardEditCtrl._Page3._SelectWindow._StarListCtrl._scrL_List _GuildCardEditCtrl._SelectWindow._SelectListCtrl._scrL_List _GuildCardEditCtrl._SelectWindow._StarListCtrl._scrL_List _GuildCardEditCtrl._Page1._AchievementCtrl._scrL_List +_GuildCardEditCtrl._Page1._BestWeaponCtrl._scrL_Grid _GuildCardEditCtrl._Page1._PlayTimeCtrl._scrL_List _GuildCardEditCtrl._Page1._PlayStyleCtrl._scrL_List _GuildCardEditCtrl._Page1._CommentCtrl._scrL_List _GuildCardEditCtrl._Page2._PhotoCtrl._scrL_List _GuildCardEditCtrl._Page2._EquipLockCtrl._scrL_List +_GuildCardEditCtrl._Page3._PlayerEquipBoxCtrl._EquipBoxGridCursorCtrl._scrL_Grid _GuildCardViewCtrl._pageEquip._scrL_EquipList _GuildCardViewCtrl._pageEndContents._scrL_EquipmentList_EndContents _GuildCardViewCtrl._pageWeaponUseCount.graphScrollList _GuildCardViewCtrl._pageWeaponUseCount.iconScrollList +_GuildCardViewCtrl._pageAward.awardGrid _GuildCardViewCtrl._pageArenaRecord._scr_ArenaList _GuildCardViewCtrl._pageArenaRecord._scr_ArenaRecordList _GuildCardViewCtrl._pageHuntingRecord.HuntingRecordList _GuildCardEditCtrl._Page2._EquipCtrl._scrL_EquipList _GuildCardEditCtrl._Page3._scrL_EquipmentList_EndContents +_GuildCardEditCtrl._Page3._PlayerEquipBoxCtrl._ScrGEquipBoxList _GuildCardViewCtrl._pageWeaponUseCount.categoryTabScrollList _GuildCardViewCtrl._pageWeaponUseCount.graphTabScrollList _GuildCardViewCtrl._pageOtomoInfo.OtomoTabList _GuildCardViewCtrl._pageOtomoInfo.OtomoEquipList _GuildCardViewCtrl._pageOtomoInfo.AttackStatusList _GuildCardViewCtrl._pageOtomoInfo.DefenceStatusList _GuildCardViewCtrl._pageOtomoInfo.SupportActionList _GuildCardViewCtrl._pageOtomoInfo.OtomoSkillList _GuildCardViewCtrl._pageOtomoInfo.MemorySkillList _GuildCardViewCtrl._pageOtomoInfo._scrLLine _GuildCardViewCtrl._pageOtomoInfo._scrLSupport _GuildCardViewCtrl._pageOtomoInfo._scrLLineSupport","doOpen",0},
+        {"GuiGuildCardSubMenu","snow.gui.GuiGuildCardSubMenu","_RecvSubMenuCtrl._ScrLSubSelectList _ViewSubMenuCtrl._ScrLSubSelectList _SendListCtrl._scrL_List _RecvListCtrl._scrL_List _ViewListCtrl._scrL_List","doOpen",0},
+        {"GuiHoldBoxChange","snow.gui.GuiHoldBoxChange","+_HoldItemListGrid","doOpen",0},
+        {"GuiHyakuryuAdaptor","snow.gui.GuiHyakuryuAdaptor","_scrL_Adaptor _scrL_TabList","doOpen",0},
+        {"GuiItemMyset","snow.gui.GuiItemMyset","_SubSelectWindow._ScrLSubSelectList _ItemMySetMenuWindow._ItemMySetMenuListCursor._scrL_List _ItemMySetMenuWindow._ScrLActionList +_NormalItemListGrid +_BulletItemListGrid","doOpen",0},
+        {"GuiItemShopLotMenu","snow.gui.GuiItemShopLotMenu","+_scrG_LotItemListGrid","doOpen",0},
+        {"GuiKitchen_BBQ","snow.gui.GuiKitchen_BBQ","_scrL_Item _scrL_BonusItem _scrL_Tab","doOpen",0},
+        {"GuiLiteModeWindow","snow.gui.GuiLiteModeWindow","_PanelListCtrl._Scr_List","doOpen",0},
+        {"GuiMarkMenu","snow.gui.GuiMarkMenu","scrL_SubSelectWindow ListSubSelectWindow._ScrLSubSelectList scrL_MarkMenu_List scrL_Hit_Right scrL_IconMenu","doOpen",0},
+        {"GuiMemberList","snow.gui.GuiMemberList","_SubSelectWindowCtrl._ScrLSubSelectList _ScrollListMemberListCtrl._scrL_List scrL_Member","doOpen",0},
+        {"GuiMonsterList","snow.gui.GuiMonsterList","_MonsterListScrollCtrl._scrL_List _MonsterPartListlCtrl._scrL_List _MonsterStatusListlCtrl._scrL_List _MonsterMaterialListlCtrl._scrL_List +_PanelMonsterListCtrl._Pnl_HabitatCtrl._ScrG_Seisoku_Icon _PanelMonsterListCtrl._ScrL_Tab _MonsterMaterialDetailListlCtrl._scrL_List","doOpen",0},
+        {"GuiOptionWindow","snow.gui.GuiOptionWindow","<_TopMenu>k__BackingField._TopSubMenuList <OperationOption>k__BackingField._scrL_Option _scrL_MainOption _scrL_InitOption <_TopMenu>k__BackingField._TopMenuList","doOpen",0},
+        {"GuiOtomoDetail","snow.gui.GuiOtomoDetail","_ScrLPartnerOtomoList _ScrLDescriptionWindowSupport _ScrLDescriptionWindowArmorElementList _ScrLDescriptionWindowWeaponShortRangeList _ScrLDescriptionWindowWeaponLongRangeList <OtomoDetailWindowController>k__BackingField[]._ScrLAttackList <OtomoDetailWindowController>k__BackingField[]._ScrLDefenseList <OtomoDetailWindowController>k__BackingField[]._ScrLSupportActionList <OtomoDetailWindowController>k__BackingField[]._ScrLSecretSupportAction <OtomoDetailWindowController>k__BackingField[]._ScrLMemorySlotList <OtomoDetailWindowController>k__BackingField[]._ScrLOtomoSkillList <OtomoDetailWindowController>k__BackingField[]._ScrLAirouArmsList <OtomoDetailWindowController>k__BackingField[]._ScrLOverwearList <OtomoDetailWindowController>k__BackingField[]._ScrLDogArmsToolList <OtomoDetailWindowController>k__BackingField[]._ScrLDogArmsBookDogToolList <OtomoDetailWindowController>k__BackingField[]._ScrLDogArmsOrderList <OtomoDetailWindowController>k__BackingField[]._ScrLBehaviorList <OtomoDetailWindowController>k__BackingField[]._ScrLWeaponShortAttackList <OtomoDetailWindowController>k__BackingField[]._ScrLWeaponLongAttackList <OtomoDetailWindowController>k__BackingField[]._ScrLArmorDataList","doOpen",0},
+        {"GuiOtomoEquipColorChange","snow.gui.GuiOtomoEquipColorChange","_OtomoEquipListCtrl._scrL_List _ScrColorList _ScrEquipList +_OtomoEquipColorPanel_colorPreset _OtomoEquipListCtrl._ScrLColorList _OtomoEquipListCtrl._ScrLVisibilityList +InnerColorWindow._Panel_colorPreset +InnerColorWindow._Panel_colorPresetShort +SetAllColorWindow._Panel_colorPreset +SetAllColorWindow._Panel_colorPresetShort +SetHeadColorWindow._Panel_colorPreset +SetHeadColorWindow._Panel_colorPresetShort +SetChestColorWindow._Panel_colorPreset +SetChestColorWindow._Panel_colorPresetShort +EquipHSVColorWindowList[]._Panel_colorPreset +EquipHSVColorWindowList[]._Panel_colorPresetShort","doOpen",0},
+        {"GuiOtomoEquipMySet","snow.gui.GuiOtomoEquipMySet","_subMenuList._scrL_List _mysetSelectList._scrL_List _equipShowList._scrL_List _equipShowListColor._scrL_List _equipSwap_SelectedOtomoList._scrL_List _equipSwap_SwapTargetEquipList._scrL_List _equipSwap_SwapTargetOtomoList._scrL_List","doOpen",0},
+        {"GuiOtomoListSelect","snow.gui.GuiOtomoListSelect","_OtomoListSelectRoutineCtrl._SortSearchListWindow._ScrLSortSearchList _OtomoListSelectRoutineCtrl._SortSearchListWindow._SubScrLSortSearchList _OtomoListSelectRoutineCtrl.<OtomoListCtrl>k__BackingField._scrL_List _OtomoListSelectRoutineCtrl._ScrLOtomoList _OtomoListSelectRoutineCtrl._ScrLOtomoEquipList _OtomoListSelectRoutineCtrl._ScrLOtomoDogToolList _OtomoListSelectRoutineCtrl._ScrLOtomoColorList","doOpen",0},
+        {"GuiOtomoOverWearChange","snow.gui.GuiOtomoOverWearChange","_OtomoListSelectRoutineCtrl._SortSearchListWindow._ScrLSortSearchList _OtomoListSelectRoutineCtrl._SortSearchListWindow._SubScrLSortSearchList _OtomoEquipListCtrl._scrL_List _OtomoListSelectRoutineCtrl.<OtomoListCtrl>k__BackingField._scrL_List _ScrOtomoEquipList _ScreOverWearSelectList _OtomoEquipListCtrl._ScrLColorList _OtomoEquipListCtrl._ScrLVisibilityList _OtomoOverWearScrList +_OtomoOverWearBoxList _OtomoListSelectRoutineCtrl._ScrLOtomoList _OtomoListSelectRoutineCtrl._ScrLOtomoEquipList _OtomoListSelectRoutineCtrl._ScrLOtomoDogToolList _OtomoListSelectRoutineCtrl._ScrLOtomoColorList _OtomoScrTab _OtomoScrTab2","doOpen",0},
+        {"GuiOtomoParkGuide","snow.gui.GuiOtomoParkGuide","_FacilityCommonMenu._TopSubMenuList _OtomoDojo.scrL_SubSelectWindowOtType _OtomoDojo.scrL_SubSelectWindowOtLevel _OtomoDojo._OtomoListSelectRoutineCtrl._SortSearchListWindow._ScrLSortSearchList _OtomoDojo._OtomoListSelectRoutineCtrl._SortSearchListWindow._SubScrLSortSearchList _OtomoDojo._OtomoListSelectRoutineCtrl.<OtomoListCtrl>k__BackingField._scrL_List _OtomoDojo.scrL_ResultText _OtomoDojo.scrL_OtomoListView _OtomoDojo._OtomoListSelectRoutineCtrl._ScrLOtomoList _OtomoDojo._OtomoListSelectRoutineCtrl._ScrLOtomoEquipList _OtomoDojo._OtomoListSelectRoutineCtrl._ScrLOtomoDogToolList _OtomoDojo._OtomoListSelectRoutineCtrl._ScrLOtomoColorList _FacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiOtomoRecon","snow.gui.GuiOtomoRecon","_OtomoListSelectRoutineCtrl._SortSearchListWindow._ScrLSortSearchList _OtomoListSelectRoutineCtrl._SortSearchListWindow._SubScrLSortSearchList _OtomoListSelectRoutineCtrl.<OtomoListCtrl>k__BackingField._scrL_List _MapListScroll _ReconStatusScroll _OtomoListSelectRoutineCtrl._ScrLOtomoList _OtomoListSelectRoutineCtrl._ScrLOtomoEquipList _OtomoListSelectRoutineCtrl._ScrLOtomoDogToolList _OtomoListSelectRoutineCtrl._ScrLOtomoColorList _ReconSpotListScroll","doOpen",0},
+        {"GuiOwlMenu","snow.gui.GuiOwlMenu","_MenuListCtrl._scrL_List _ScrollListMenu +_ColorWindowBoth._Panel_colorPreset +_ColorWindowBoth._Panel_colorPresetShort +_ColorWindow1._Panel_colorPreset +_ColorWindow1._Panel_colorPresetShort +_ColorWindow2._Panel_colorPreset +_ColorWindow2._Panel_colorPresetShort","doOpen",0},
+        {"GuiPlayerVisibleSetting","snow.gui.GuiPlayerVisibleSetting","_EquipScrList _EquipScrColorList","doOpen",0},
+        {"GuiPoseSetMenu","snow.gui.GuiPoseSetMenu","_PoseSetMenuWindow._PoseSetMenuListCursor._scrL_List _PoseSetMenuWindow._ScrLActionList _PoseSetMenuWindow._ScrLTabList","doOpen",0},
+        {"GuiQuestBoard","snow.gui.GuiQuestBoard","_TopMenuCtl._TopSubMenuList _QuestBoardListCtrl._scrL_List _MemberListCtrl._MemberList._scrL_List _scrL_QuestBoard _QuestOrderCtrl._scrL_H_Target +_QuestOrderCtrl._scrG_BuildUp _TopMenuCtl._TopMenuList","doOpen",0},
+        {"GuiQuestCounterMR","snow.gui.GuiQuestCounterMR","_scrL_QuestTypeList","doOpen",0},
+        {"GuiQuestMapDetailIconSelectList","snow.gui.GuiQuestMapDetailIconSelectList","MapIconSelectMenuList MapIconSelectMenuTabList","doOpen",0},
+        {"GuiResultPayOff","snow.gui.GuiResultPayOff","Bossicon_ScrollList Payoff_ScrollList +scrG_HyakuryuTarget","doOpen",0},
+        {"GuiResultReward","snow.gui.GuiResultReward","+RewardInfoList[].scrG_Icon detailWindow.RewardList_ScrL","doOpen",0},
+        {"GuiSaveDataSelectMenu","snow.gui.GuiSaveDataSelectMenu","-","doOpen",0},
+        {"GuiServantInfoWindow","snow.gui.GuiServantInfoWindow","_ServantListScroll +_ServantWeaponWindowListScroll _ServantSelectIconListScroll +_ServantDetailWeaponListScroll","doOpen",0},
+        {"GuiServantSelect","snow.gui.GuiServantSelect","_ServantListScroll +_ServantWeaponWindowListScroll _ServantSelectIconListScroll +_ServantDetailWeaponListScroll","doOpen",0},
+        {"GuiServantSelectInfoWindow","snow.gui.GuiServantSelectInfoWindow","_ScrollListCtrl._scrL_List _scrL_ChoiceList","doOpen",0},
+        {"GuiSideQuestOrder","snow.gui.GuiSideQuestOrder","_scrL_Reward","doOpen",0},
+        {"GuiSideQuestRequestMenu","snow.gui.GuiSideQuestRequestMenu","_FacilityCommonMenu._TopSubMenuList _FacilityCommonMenuSecond._TopSubMenuList _FacilityCommonMenu._TopMenuList _FacilityCommonMenuSecond._TopMenuList","doOpen",0},
+        {"GuiSkillDetail","snow.gui.GuiSkillDetail","_BreakDownSkillList _BreakDownAllSkillListNum _ContentSkillList _ContentKitchenSkillList_MR _TabList","doOpen",0},
+        {"GuiSupplyBox","snow.gui.GuiSupplyBox","+_SupplyBoxGridCtrl._scrL_Grid +_ScrGItemList","doOpen",0},
+        {"GuiTableActionList","snow.gui.GuiTableActionList","_scrL_ActionList","doOpen",0},
+        {"GuiTradeCenter","snow.gui.GuiTradeCenter","_FacilityCommonMenu._TopSubMenuList increaseItemSelectWindow._scrL_ItemList increaseItemSelectWindow._scrL_TabList _OtomoListSelectRoutineCtrl._SortSearchListWindow._ScrLSortSearchList _OtomoListSelectRoutineCtrl._SortSearchListWindow._SubScrLSortSearchList _OtomoListSelectRoutineCtrl.<OtomoListCtrl>k__BackingField._scrL_List _scrL_TradeList _tradePointItemWindow._scrL_ShopItem otNegotiationWindow._scrL_OtomoBoostList takeOutWindow._scrL_TakeOutWindow _OtomoListSelectRoutineCtrl._ScrLOtomoList _OtomoListSelectRoutineCtrl._ScrLOtomoEquipList _OtomoListSelectRoutineCtrl._ScrLOtomoDogToolList _OtomoListSelectRoutineCtrl._ScrLOtomoColorList placeDetailWindow._scrL_OmakeItem otNegotiationWindow.otNegotiationDetailWindow._scrL_Duration _FacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiTreasureNote","snow.gui.GuiTreasureNote","+_compParts.<TreasureList>k__BackingField._scrL_Grid","doOpen",0},
+        {"GuiUpdateInfoWindow","snow.gui.GuiUpdateInfoWindow","-","doOpen",0},
+        {"GuiWeaponControls","snow.gui.GuiWeaponControls","_parts.<ScrLCategory>k__BackingField._scrlList _parts.<ScrLPage>k__BackingField._scrlList _parts.<ScrLTab>k__BackingField._scrlList","doOpen",0},
+        {"GuiWishList","snow.gui.GuiWishList","_SubMenuList._scrL_List _ScrSubMenu _WishListCursor._scrL_List _TotalItemListCursor._scrL_List _ScrItemList _ScrMarkedList _ScrWishList _PanelCursorScrTab _ScrMarkedTab","doOpen",0},
+        {"GuiAlbumMenu","snow.gui.fsm.album.GuiAlbumMenu","_ScrEditMenuList _ScrSubEditMenuList +_ScrollGridPhotoList _ScrTabList","doOpen",0},
+        {"GuiBowgunCustom","snow.gui.fsm.bowgun.GuiBowgunCustom","+_PartsSelectSubWindowList +posManHallSub._scrG_SubList posManHallSub._scrL_SubOption +_ScrGWeaponList","doOpen",0},
+        {"GuiCamp","snow.gui.fsm.camp.GuiCamp","_CampFacilityCommonMenu._TopSubMenuList _CampFacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiCharamakeAirou","snow.gui.fsm.charamake.GuiCharamakeAirou","_SelectMenuList _BgChangeList _OACM_TextPanel_TextList01 _OACM_TextPanel_TextList02 +_OACM_ThumbnailPanel_ThumbnailGrid +_OACM_ColorPanel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<FurColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<FurColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeAirouFsmManager/<FurPatternColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<FurPatternColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeAirouFsmManager/<FurPatternColor1Window>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<FurPatternColor1Window>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeAirouFsmManager/<FurPatternColor2Window>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<FurPatternColor2Window>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeAirouFsmManager/<FurPatternColor3Window>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<FurPatternColor3Window>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeAirouFsmManager/<EyeColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<EyeColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeAirouFsmManager/<EyeColorRWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<EyeColorRWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeAirouFsmManager/<EyeColorLWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<EyeColorLWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeAirouFsmManager/<InnerColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeAirouFsmManager/<InnerColorWindow>k__BackingField._Panel_colorPresetShort","doOpen",0},
+        {"GuiCharamakeDog","snow.gui.fsm.charamake.GuiCharamakeDog","_SelectMenuList _BgChangeList _ODCM_TextPanel_TextList01 _ODCM_TextPanel_TextList02 +_ODCM_ThumbnailPanel_ThumbnailGrid +_ODCM_ColorPanel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<FurColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<FurColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeDogFsmManager/<FurPatternColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<FurPatternColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeDogFsmManager/<FurPatternColor1Window>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<FurPatternColor1Window>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeDogFsmManager/<FurPatternColor2Window>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<FurPatternColor2Window>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeDogFsmManager/<FurPatternColor3Window>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<FurPatternColor3Window>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeDogFsmManager/<EyeColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<EyeColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeDogFsmManager/<EyeColorRWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<EyeColorRWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeDogFsmManager/<EyeColorLWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<EyeColorLWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakeDogFsmManager/<InnerColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakeDogFsmManager/<InnerColorWindow>k__BackingField._Panel_colorPresetShort","doOpen",0},
+        {"GuiCharamakePlayer","snow.gui.fsm.charamake.GuiCharamakePlayer","_SelectMenuList _BgChangeList _PLCM_TextPanel_TextList +_PLCM_ThumbnailPanel_ThumbnailGrid +_PLCM_ColorPanel_colorPreset +_PLCM_SkinColorPanel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<HairColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<HairColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<EyebrowsColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<EyebrowsColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<EyeColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<EyeColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<EyeColorRWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<EyeColorRWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<EyeColorLWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<EyeColorLWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<EyelashesColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<EyelashesColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<BeardColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<BeardColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<Make1ColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<Make1ColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<Make2ColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<Make2ColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<Make3ColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<Make3ColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<InnerColorWindow>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<InnerColorWindow>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<InnerColor1Window>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<InnerColor1Window>k__BackingField._Panel_colorPresetShort +@charamake.GuiCharamakePlayerFsmManager/<InnerColor2Window>k__BackingField._Panel_colorPreset +@charamake.GuiCharamakePlayerFsmManager/<InnerColor2Window>k__BackingField._Panel_colorPresetShort","doOpen",0},
+        {"GuiDecoChange","snow.gui.fsm.deco.GuiDecoChange","+_PlayerEquipBoxCtrl._EquipBoxGridCursorCtrl._scrL_Grid _ScrLEquipList _PlayerEquipList._scrollList _DecoListWindow._ScrLDecoListWindowList +_ScrGDecoMiniWindowGrid _ScrLEquipSlotWindowList _HyakuryuScrLEquipSlotWindowList _ScrLCategoryList +_ScrGCategorySkillList +_PlayerEquipBoxCtrl._ScrGEquipBoxList +_ScrGEquipBoxWindowSerchElementList +_ScrGEquipBoxWindowSearchWeaponTypeList _ScrLEquipBoxWindowSearchBonusList _ScrLEquipBoxWindowSearchSlotList","doOpen",0},
+        {"GuiHyakuryuItemShop","snow.gui.fsm.hyakuryuitemshop.GuiHyakuryuItemShop","_FacilityCommonMenu._TopSubMenuList _BuyWindow._ScrLItemList _BuyWindow._ScrLFilterIconList _FacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiEquipMySet","snow.gui.fsm.itembox.GuiEquipMySet","_parts.<ScrLSubMenu>k__BackingField._scrlList _parts.<ScrLMySet>k__BackingField._scrL_List _parts.<ScrLMySetContents>k__BackingField _parts.<ScrLMySetContentsPigmentLocked>k__BackingField._scrlList _parts.<ScrLMySetContentsPigment>k__BackingField._scrlList _params[].<ScrLL>k__BackingField._scrollList _params[].<ScrLR>k__BackingField._scrollList","doOpen",0},
+        {"GuiHunterMySet","snow.gui.fsm.itembox.GuiHunterMySet","_SubSelectWindow._ScrLSubSelectList _ScrLMyset +_ItemMysetPanel._GuiItemPouch._NormalItemListGrid +_ItemMysetPanel._GuiItemPouch._BulletItemListGrid _EquipMysetPanel._EquipList._scrollList _EquipMysetPanel._OverwearList._scrollList _EquipMysetPanel._ScrEpuipColor","doOpen",0},
+        {"GuiItemBoxMenu","snow.gui.fsm.itembox.GuiItemBoxMenu","_FacilityMenu._TopSubMenuList _SubSelectWindow._ScrLSubSelectList _FacilityMenu._TopMenuList _ScrLTopMenuList","doOpen",0},
+        {"GuiWeaponSwapSkillWindow","snow.gui.fsm.itembox.GuiWeaponSwapSkillWindow","_scrL_SubSelectWindow ListSubSelectWindow._ScrLSubSelectList _scrL_EquipTechnique_SwitchList _scrL_EquipTechnique_SelectList _scrL_ScrollSelect _scrL_EquipTechnique_MySetTop _scrL_EquipTechnique _scrL_WeaponTechnique","doOpen",0},
+        {"GuiItemShop","snow.gui.fsm.itemshop.GuiItemShop","_FacilityMenu._TopSubMenuList _BuyWindow._ScrLItemList _BuyWindow._ScrLFilterIconList _FacilityMenu._TopMenuList","lateUpdate",0},
+        {"GuiItemShopMakaAlchemyMenu","snow.gui.fsm.itemshop.GuiItemShopMakaAlchemyMenu","+_SkillListWindow._SkillListGridCursor._scrL_Grid _scrL_CategoryMaterialList _scrL_AlchemyList +_scrG_ReserveTalismanList +_scrG_ReserveAlchemyList +_scrG_TalismanList +_SkillListWindow._ScrGSkillList","doOpen",0},
+        {"GuiKitchen","snow.gui.fsm.kitchen.GuiKitchen","_KitchenFacilityCommonMenu._TopSubMenuList _KitchenSubSelectWindow._ScrLSubSelectList +_ScrGDangoMenuList _ScrLMysetList _ScrLDangoSelectedList _KitchenFacilityCommonMenu._TopMenuList","lateUpdate",0},
+        {"GuiKitchenTable","snow.gui.fsm.kitchen.GuiKitchenTable","_KitchenTableFacilityCommonMenu._TopSubMenuList _KitchenTableFacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiOtomoBoard","snow.gui.fsm.otomoboard.GuiOtomoBoard","_OtomoListSelectCtrl._SortSearchListWindow._ScrLSortSearchList _OtomoListSelectCtrl._SortSearchListWindow._SubScrLSortSearchList <_OtomoDirectWindow>k__BackingField._ScrlOtomoDirectSubWindowItemList _OtomoBoardFacilityCommonMenu._TopSubMenuList _OtomoListSelectCtrl.<OtomoListCtrl>k__BackingField._scrL_List <_OtomoDirectWindow>k__BackingField._TypeSelectList._scrL_List <_OtomoDirectWindow>k__BackingField._ItemSelectList._scrL_List _ScrLPartnerOtomoList _OtomoListSelectCtrl._ScrLOtomoList _OtomoListSelectCtrl._ScrLOtomoEquipList _OtomoListSelectCtrl._ScrLOtomoDogToolList _OtomoListSelectCtrl._ScrLOtomoColorList <_OtomoDirectWindow>k__BackingField._ScrLOtomoDirectListWindowItemList _OtomoBoardFacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiOtomoEquipChange","snow.gui.fsm.otomoequipchange.GuiOtomoEquipChange","_SortSearchListWindow._ScrLSortSearchList _SortSearchListWindow._SubScrLSortSearchList _OtomoEquipListCtrl._scrL_List _OtomoEquipListCtrl._ScrLColorList _OtomoEquipListCtrl._ScrLVisibilityList _ScrLOtomoListEquip _ScrLOtomoListDogTool _ScrLOtomoListEquipVisible +_ScrGEquipWeaponEquipIconList +_ScrGEquipWeaponEquipIconList_Old +_ScrGDogToolIconList","doOpen",0},
+        {"GuiOtomoHire","snow.gui.fsm.otomohire.GuiOtomoHire","_OtomoHireFacilityCommonMenu._TopSubMenuList <ScoutOverviewView>k__BackingField._PropertyList._scrL_List _ScrLOtomoList _OtomoHireFacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiViewOtomoLearnSkill","snow.gui.fsm.otomoskill.GuiViewOtomoLearnSkill","_SortSearchListWindow._ScrLSortSearchList _SortSearchListWindow._SubScrLSortSearchList _ForgetRowScrl _ForgetCursorScrl _LearnRowScrl _LearnCursorScrl _OtomoRowScrl _ConditionRowScrl","doOpen",0},
+        {"GuiViewOtomoNormalSupport","snow.gui.fsm.otomoskill.GuiViewOtomoNormalSupport","_ForgetRowScrl _ForgetCursorScrl _LearnRowScrl _LearnCursorScrl","doOpen",0},
+        {"GuiViewOtomoSecretSupport","snow.gui.fsm.otomoskill.GuiViewOtomoSecretSupport","+_ScrollGrid _IconScrollList","doOpen",0},
+        {"GuiViewSkillMemory","snow.gui.fsm.otomoskill.GuiViewSkillMemory","_Scrl","doOpen",0},
+        {"GuiOtomoSmithy","snow.gui.fsm.otomosmithy.GuiOtomoSmithy","_OtomoSmithyEquipMakeSubSelectWindow._ScrLSubSelectList _OtomoSmithyOtomoListSortWindow._ScrLSortSearchList _OtomoSmithyOtomoListSortWindow._SubScrLSortSearchList _OtomoSmithyFacilityCommonMenu._TopSubMenuList _OtomoListSelectRoutineCtrl._SortSearchListWindow._ScrLSortSearchList _OtomoListSelectRoutineCtrl._SortSearchListWindow._SubScrLSortSearchList _OtomoListSelectRoutineCtrl.<OtomoListCtrl>k__BackingField._scrL_List _OtomoSmithySeriesListCtrl._scrL_List _ScrLOtomoSmithyEquipMakeSeriesList _ScrLOtomoSmithyEquipMakeSeriesEquipList _ScrLOtomoSmithyOtomoList _OtomoListSelectRoutineCtrl._ScrLOtomoList _OtomoListSelectRoutineCtrl._ScrLOtomoEquipList _OtomoListSelectRoutineCtrl._ScrLOtomoDogToolList _OtomoListSelectRoutineCtrl._ScrLOtomoColorList <ViewExchangeScrap>k__BackingField._ScrapListView._ItemList <ViewExchangeScrap>k__BackingField._PlayerItemListView._ItemList <ViewExchangeScrap>k__BackingField._MaterialListView._ItemList _ScrLOtomoSmithyEquipMakeSingleRecipeList _OtomoSmithySeriesListCtrl._ScrLTabList _OtomoSmithyFacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiOtomoSpyUnitMainControll","snow.gui.fsm.otomospy.GuiOtomoSpyUnitMainControll","_OtomoListSelectRoutineCtrl._SortSearchListWindow._ScrLSortSearchList _OtomoListSelectRoutineCtrl._SortSearchListWindow._SubScrLSortSearchList _OtomoListSelectRoutineCtrl.<OtomoListCtrl>k__BackingField._scrL_List _ScrSelectedRouteList _ScrSelectStage _ScrRootList _ScrOtomoUnitList _ScrReceiveSpyUnit _ScrRewardList _OtomoListSelectRoutineCtrl._ScrLOtomoList _OtomoListSelectRoutineCtrl._ScrLOtomoEquipList _OtomoListSelectRoutineCtrl._ScrLOtomoDogToolList _OtomoListSelectRoutineCtrl._ScrLOtomoColorList _ScrRootInfo","doOpen",0},
+        {"GuiOtomoSpyUnitReturn","snow.gui.fsm.otomospy.GuiOtomoSpyUnitReturn","_ScrL_bag _ScrSelectedRoute","doOpen",0},
+        {"GuiOtomoSpyUnitTitleMenu","snow.gui.fsm.otomospy.GuiOtomoSpyUnitTitleMenu","_FacilityMenu._TopSubMenuList _ScrCounterList _ScrProcess _ScrOtomoList _ScrMapList _FacilityMenu._TopMenuList","doOpen",0},
+        {"GuiPointShop","snow.gui.fsm.pointshop.GuiPointShop","_FacilityMenu._TopSubMenuList _BuyWindow._ScrLItemList _BuyWindow._ScrLFilterIconList _FacilityMenu._TopMenuList","lateUpdate",0},
+        {"GuiPointShopPointGetMenu","snow.gui.fsm.pointshop.GuiPointShopPointGetMenu","-","doOpen",0},
+        {"snow.gui.fsm.postman.GuiPostMan","snow.gui.fsm.postman.GuiPostMan","_FacilityCommonMenu._TopSubMenuList _scrL_HallList _FacilityCommonMenu._TopMenuList","doOpen",0},
+        {"GuiQuestCounterOrder","snow.gui.fsm.questcounter.GuiQuestCounterOrder","_scrL_OH2_SubMissionList _scr_AR_EquipList","doOpen",0},
+        {"GuiAntique","snow.gui.fsm.roomservice.GuiAntique","_scrL_AntiqueList _scrL_PhotoList _scrL_AntiqueItemList","doOpen",0},
+        {"GuiGallery","snow.gui.fsm.roomservice.GuiGallery","+_scrG_SmallPhoto","doOpen",0},
+        {"GuiRoomService","snow.gui.fsm.roomservice.GuiRoomService","_FacilityMenu._TopSubMenuList _scrL_ChangeBGMList _scrL_BGMList scrL_AntiqueItemList _FacilityMenu._TopMenuList","doOpen",0},
+        {"GuiCustomBuildup","snow.gui.fsm.smithy.GuiCustomBuildup","+_PlayerEquipBoxCtrl._EquipBoxGridCursorCtrl._scrL_Grid +_PanelSkillListWindow._SkillListGridCursor._scrL_Grid +_PlayerEquipBoxCtrl._ScrGEquipBoxList +_EquipSearch._SearchElementTypeListGrid +_EquipSearch._SearchSortTypeListGrid +_EquipSearch._SearchWeaponTypeListGrid _EquipSearch._SearchBonusList _EquipSearch._SearchSlotLvList _EquipSearch._SearchHyakuryuSlotLvList _EquipSearch._SearchLockList _EquipSearch._SearchMysteryTalismanList _EquipSearch._SearchSlotList _EquipSearch._SearchSkillList _ListCustomCategory _ListCustomCost _ListMaterialItem +_PanelSkillListWindow._ScrGSkillList _EquipSearch._SearchTabList _WeaponStatusPanel._WeaponParam_Slot_List _WeaponStatusPanel._WeaponParam_HyakuryuDecoSlot_List _CustomResult._LeftArmorPanel._ArmorParam_Slot_List _CustomResult._LeftArmorPanel._ArmorParam_Element_List _CustomResult._LeftArmorPanel._ArmorParam_pnl_skillEquip_ScrL _CustomResult._LeftArmorPanel._ArmorParam_pnl_skillEquip_ScrL_Line _CustomResult._RightArmorPanel._ArmorParam_Slot_List _CustomResult._RightArmorPanel._ArmorParam_Element_List _CustomResult._RightArmorPanel._ArmorParam_pnl_skillEquip_ScrL _CustomResult._RightArmorPanel._ArmorParam_pnl_skillEquip_ScrL_Line _SlotBonusStatusPanel._WeaponParam_Slot_List _SlotBonusStatusPanel._WeaponParam_HyakuryuDecoSlot_List","doOpen",0},
+        {"GuiHyakuryuProcess","snow.gui.fsm.smithy.GuiHyakuryuProcess","+_ScrGWeaponList _ScrLSlotList _ScrLSkillList _ScrLMaterialList","doOpen",0},
+        {"GuiActionSliderEditWindow","snow.gui.fsm.startmenu.GuiActionSliderEditWindow","+_ChatCtrl._ScrollGridFixedPhraseCtrl._scrL_Grid +_ChatCtrl._ScrollGridStampCtrl._scrL_Grid +_ChatCtrl._ScrollGridActionCtrl._scrL_Grid +_ChatCtrl._ScrollGridFixedPhraseEdit._scrL_Grid +_ChatCtrl._ScrollGridFixedPhraseAuto._scrL_Grid _ChatCtrl._MenuListSpeechTarget._scrL_List _ChatCtrl._MenuListActionSelect._scrL_List _scrL_Icon _scrL_SortList _scrL_Communication _scrL_Tab","doOpen",0},
+        {"GuiChatLogWindow","snow.gui.fsm.startmenu.GuiChatLogWindow","+_ColorOptionSubMenu _ChatLogColorOptionList _FilterList","doOpen",0},
+        {"GuiCustomShortcutWindow","snow.gui.fsm.startmenu.GuiCustomShortcutWindow","<_SubWindow>k__BackingField._ScrLSubSelectList <_SubWindowMix>k__BackingField._ScrLSubSelectList +<_ChatCtrl>k__BackingField._ScrollGridFixedPhraseCtrl._scrL_Grid +<_ChatCtrl>k__BackingField._ScrollGridStampCtrl._scrL_Grid +<_ChatCtrl>k__BackingField._ScrollGridActionCtrl._scrL_Grid +<_ChatCtrl>k__BackingField._ScrollGridFixedPhraseEdit._scrL_Grid +<_ChatCtrl>k__BackingField._ScrollGridFixedPhraseAuto._scrL_Grid <_ChatCtrl>k__BackingField._MenuListSpeechTarget._scrL_List <_ChatCtrl>k__BackingField._MenuListActionSelect._scrL_List _TopSelectPaletteScrollList _AssignedSetIconScrollList <_MixWindow>k__BackingField._ScrollListMixItemList _OtherScrollList _TabSelectScrollList <_MixWindow>k__BackingField._ScrollListMixCatTab _PaletteSetTabScrollList","doOpen",0},
+        {"GuiEnvCreatureWindow","snow.gui.fsm.startmenu.GuiEnvCreatureWindow","_ScrEnvItemList","doOpen",0},
+        {"GuiEnvItemCageWindow","snow.gui.fsm.startmenu.GuiEnvItemCageWindow","_ScrEnvItemCageList","doOpen",0},
+        {"GuiOptHudVisibleSelectWindow","snow.gui.fsm.startmenu.GuiOptHudVisibleSelectWindow","_HudItemScrollList","doOpen",0},
+        {"GuiPayOffItemWindow","snow.gui.fsm.startmenu.GuiPayOffItemWindow","_scrL_ItemListUpper _scrL_ItemListLower _scrL_Tab","doOpen",0},
+        {"GuiSTMEquipDetail","snow.gui.fsm.startmenu.GuiSTMEquipDetail","_scrL_Square _equipList._scrollList _overwearList._scrollList","doOpen",0},
+        {"GuiSTMQuestInfo","snow.gui.fsm.startmenu.GuiSTMQuestInfo","_scrL_Hyakuryu_main _scrL_Hyakuryu_sub _scrL_Hyakuryu_sub2 _scrL_DefaultPage_DetailsTarget","doOpen",0},
+        {"GuiSTMSideQuestOrderMenu","snow.gui.fsm.startmenu.GuiSTMSideQuestOrderMenu","_scrL_QuestList _scrL_Tab","doOpen",0},
+        {"GuiTitleMenu","snow.gui.fsm.title.GuiTitleMenu","_scrL_MenuList","doOpen",0},
+        {"GuiTrainingCounter","snow.gui.fsm.trainingcounter.GuiTrainingCounter","_FacilitycCommonMenu._TopSubMenuList _FacilitycCommonMenu._TopMenuList","doOpen",0},
+        {"GuiMysteryLabo","snow.gui.labo.GuiMysteryLabo","_TopMenuCtl._TopSubMenuList _GUIMysteryLaboTradePointItem._ScrL_ShopItem _GUIMysteryLaboTradePointItem._ScrLFilterIconList _TopMenuCtl._TopMenuList","doOpen",0},
+        {"snow.gui.postman.GuiPostMan","snow.gui.postman.GuiPostMan","_TopMenuCtl._TopSubMenuList +_HallInfo._HallSubWin._scrG_SubList _HallInfo._HallSubWin._scrL_SubOption +_HallSearch._HallSubWin._scrG_SubList _HallSearch._HallSubWin._scrL_SubOption +_HallSettingUpdate._HallSubWin._scrG_SubList _HallSettingUpdate._HallSubWin._scrL_SubOption _HallSearch._SearchResultList._scrL_SearchList_MR _HallSearch._SearchResultList._scrL_SearchListLocal_MR _HallSearch._SearchResultList._scrL_CurrentSearchList _TopMenuCtl._TopMenuList","doOpen",0},
+        {"GuiItemPouchWindow","snow.gui.GuiItemPouchWindow","_SubSelectWindow._ScrLSubSelectList +_NormalItemListGrid +_ExtraItemListGrid +_BulletItemListGrid +_RegularItemListGrid +_LunchItemListGrid +_OtDogPouchItemListGrid","doOpen",-15},
+        {"GuiItemBoxWindow","snow.gui.GuiItemBoxWindow","+_ItemBoxItemListGrid _ScrLFilterIconList","doOpen",-18},
+        {"GuiItemDetailWindow","snow.gui.GuiItemDetailWindow","_PlayerSelectList._ScrLPlayerSelectList","doOpen",-25},
+        {"GuiEquipDetail","snow.gui.GuiEquipDetail","_scrL_Atk _scrL_Def _scrL_Action _EquipDetailWindowData[]._LRCursorSquareList _EquipDetailWindowData[]._WeaponParam_Slot_List _EquipDetailWindowData[]._WeaponParam_HyakuryuDecoSlot_List _EquipDetailWindowData[]._ArmorParam_Slot_List _EquipDetailWindowData[]._ArmorParam_Element_List _EquipDetailWindowData[]._ExplainParam_HyakuryuSlotName _EquipDetailWindowData[]._ExplainParam_HyakuryuSlotProcess_List _EquipDetailWindowData[]._Bullet_Param_List _EquipDetailWindowData[]._BuffWindowBuffList _EquipDetailWindowData[].<HyakuryuFortView>k__BackingField._BonusList._scrL_List _EquipDetailWindowData[].<HyakuryuFortView>k__BackingField._SkillList._scrL_List _EquipDetailWindowData[].<HyakuryuFortView>k__BackingField._HuntingMachineList._scrL_List","doOpen",-30},
+        {"GuiLobbyHudMapWindow","snow.gui.GuiLobbyHudMapWindow","_FacilityCommonMenuCtrl._TopSubMenuList _BgChangeTab _FacilityCommonMenuCtrl._TopMenuList","lateUpdate",-40},
+        {"GuiQuestMapDetailWindow","snow.gui.GuiQuestMapDetailWindow","MapIconCategorySquareList MapBossList MapFastTravelList","doOpen",-40},
+        {"GuiStartMenu","snow.gui.fsm.startmenu.GuiStartMenu","_ScrLSubWindowList _HierarchyScrlList[] @startmenu.GuiStartMenuFsmManager/<ActionSliderPoseSetWindow>k__BackingField._PoseSetMenuListCursor._scrL_List @startmenu.GuiStartMenuFsmManager/<customShortCutPoseSetWindow>k__BackingField._PoseSetMenuListCursor._scrL_List <PlayerSelectListCtrl>k__BackingField._ScrLPlayerSelectList @startmenu.GuiStartMenuFsmManager/<ActionSliderPoseSetWindow>k__BackingField._ScrLActionList @startmenu.GuiStartMenuFsmManager/<customShortCutPoseSetWindow>k__BackingField._ScrLActionList _IconMenuList @startmenu.GuiStartMenuFsmManager/<ActionSliderPoseSetWindow>k__BackingField._ScrLTabList @startmenu.GuiStartMenuFsmManager/<customShortCutPoseSetWindow>k__BackingField._ScrLTabList _MenuList","lateUpdate",-50},
     }
     for _,a in ipairs(extra) do
-        names[a[1]]=a[2]
-        if a[4] then pcall(installMenu,a[1],"lateUpdate") end
+        local k=a[1]
+        reverse[a[2]]=k
+        if not names[k] then
+            names[k]=a[2]
+            once[k]=a[4]=="doOpen"
+            pcall(installMenu,k,a[4])
+        end
     end
-    local scan=0
     local function findMenus()
-        scan=scan%#extra+1
         local sm=sdk.get_native_singleton("via.SceneManager")
         local scene=sdk.call_native_func(sm,sdk.find_type_definition("via.SceneManager"),"get_CurrentScene")
-        for _,k in ipairs({extra[scan][1],"q","s","c"}) do
-            if k==extra[scan][1] or frame%36==2 then
-            discovered[k]=nil
-            local n=names[k]
-            pcall(function()
-                local comps=scene:call("findComponents(System.Type)",sdk.typeof(n))
-                for _,o in ipairs(comps:get_elements()) do
-                    if call(o,"isOpen")==true then discovered[k]=o; break end
-                end
-            end)
+        local found={}
+        local function scan(n,k)
+            local comps=scene:call("findComponents(System.Type)",sdk.typeof(n))
+            for _,o in ipairs(comps:get_elements()) do
+                local id=k or reverse[type_name(o)]
+                if id and call(o,"isOpen")==true then found[id]=o end
             end
         end
+        pcall(scan,"snow.gui.GuiRootBaseBehavior")
+        for _,k in ipairs({"q","s","c"}) do
+            if not found[k] then pcall(scan,names[k],k) end
+        end
+        discovered=found
     end
     local function obj(k)
         local a=live[k]
-        local o=a and frame-a.at<5 and a.o or discovered[k]
+        local o=a and (once[k] or frame-a.at<5) and a.o or discovered[k]
         if o and call(o,"isOpen")~=false then return o end
+        if once[k] and a and frame-a.at>3 then live[k]=nil end
     end
     local function get(o,n)
         if not o then return end
@@ -740,7 +843,14 @@ local menu80=(function()
         if a==nil then a=call(o,"get_Visible") end
         return a==true or a==1
     end
-    local function addr(o) return o and call(o,"get_address") end
+    local function addr(o)
+        if not o then return nil end
+        local id=call(o,"get_address")
+        if id then return id end
+        local ok,v=pcall(function() return o:get_address() end)
+        if ok then return v end
+        return nil
+    end
     local function list(o,n,k)
         local l=get(o,n)
         if not visible(l) then return end
@@ -833,6 +943,138 @@ local menu80=(function()
         if types then return screen(2,"counter",types,cur,state) end
         return list(q,"_scrL_SubWindow_List",6) or list(q,"_scrL_ConditionSetting",6)
     end
+    -- V8.5 screen layouts. Geometry is measured in game coordinates; controller
+    -- bindings supply the cursor and the page key indicated by the original UI.
+    layouts.start={x=228,y=355,w=337,h=39,cols=1,rows=16}
+    layouts.material={x=681,y=298,w=638,h=50,cols=1,rows=8}
+    layouts.armor={x=1067,y=240,w=75,h=141,cols=5,rows=5}
+    layouts.mix={x=311,y=447,w=520,h=41,cols=1,rows=10}
+    layouts.phrase={x=706,y=271,w=466,h=118,cols=2,rows=6}
+    local function pageNumber(c)
+        return number(property(c,"pageNo")) or number(call(c,"getPageNo"))
+    end
+    local function control(owner,field)
+        return get(owner,field) or property(owner,field)
+    end
+    local function scope(k,l,g,cur,code,tab)
+        local m=screen(k,g,l,cur,code)
+        m.name=g
+        m.tab=tab
+        if tab then m.key=m.key..":"..tostring(pageNumber(tab) or number(tab) or 0) end
+        return m
+    end
+    local function armor(o,l,ctrl)
+        local row,col,tab
+        if ctrl then
+            row=get(ctrl,"_Cursor")
+            col=get(ctrl,"_PartsIconCursor")
+        else
+            local mgr=manager("equipchange.GuiEquipChangeFsmManager")
+            tab=property(mgr,"EquipChangeArmorWindowTabCursor")
+            local grade=({"Low","High","Master"})[(pageNumber(tab) or 0)+1] or "Low"
+            row=property(mgr,"EquipChangeArmor"..grade.."ListScrollCursor")
+            col=property(mgr,"EquipChangeArmor"..grade.."ItemCursor")
+        end
+        if not col or not row then return end
+        local m=scope(9,l,"armor",row,nil,tab)
+        local total=number(property(row,"itemMax"))
+        local offset=number(property(row,"scrollIndex")) or 0
+        if total and total>0 then m.n=math.min(m.n,(total-offset)*m.g.cols) end
+        m.col=col
+        m.detail=true
+        return m
+    end
+    local function profile(k,o)
+        if k=="GuiSaveDataSelectMenu" then
+            local a=get(o,"_SlotArray")
+            local index=get(o,"_CurrentSlotNo")
+            if not a or type(index)~="number" then return end
+            local slots={}
+            for i,v in ipairs(a:get_elements()) do
+                local panel=get(v,"_Pnl_Slot")
+                if not panel then return end
+                slots[i]=panel
+            end
+            if visible(slots[index+1]) then
+                return {k=6,key=k,slots=slots,owner=o}
+            end
+        elseif k=="GuiUpdateInfoWindow" or k=="GuiPointShopPointGetMenu" then
+            local pager=get(o,"_NumDisplayCtrl") or property(o,"MaterialSelectPageNum_LR_Display")
+            if visible(get(pager,"_NumDisplayPanel")) then
+                return {k=6,key=k,pager=pager,pageKeys=k=="GuiPointShopPointGetMenu" and "lr" or "LR"}
+            end
+        elseif k=="GuiStartMenu" then
+            local sub=menus(o,"_ScrLSubWindowList <PlayerSelectListCtrl>k__BackingField._ScrLPlayerSelectList")
+            if sub then return sub end
+            local mgr=manager("startmenu.GuiStartMenuFsmManager")
+            local l=get(o,"_MenuList")
+            local depth=get(mgr,"HierarchyIndex") or 0
+            if depth>0 and get(o,"_HierarchyScrlList") then return end
+            local cur=call(mgr,"getStartMenuCurrentCursor")
+            if visible(l) and (cur or visible(get(o,"_IconMenuList"))) then
+                if depth>0 and visible(get(o,"_PanelSubWindowTop")) then return end
+                local tab=property(cur,"tabCursor")
+                local m=scope(6,l,"start",cur,depth,tab)
+                m.pageKeys="lr"
+                m.tabs={x=109,y=288,w=60,h=66,n=5,keys="lr",index=pageNumber(tab),left=44,right=399}
+                return m
+            end
+        elseif k=="GuiSmithyCategoryWindow" then
+            local ctrl=property(o,"CategoryMaterialCursor")
+            local l=get(o,"_ScrLCategoryMaterial") or get(ctrl,"_scrL_List")
+            if visible(l) then
+                local m=scope(6,l,"material",get(ctrl,"_Cursor"))
+                m.button=ctrl;m.owner=o
+                m.pager=get(o,"_PageNumDisplay") or get(ctrl,"_PageNumber")
+                m.quantity=get(ctrl,"_IsMaterialNumSelect")==true
+                m.key=m.key..tostring(m.quantity)
+                return m
+            end
+        elseif k=="GuiMixMenu" then
+            local mgr=manager("mix.GuiMixMenuFsmManager")
+            local sub=menus(o,"guiSubWindowList_scrL guiListSubWindowList_scrL SubSelectWindow._ScrLSubSelectList ListSubSelectWindow._ScrLSubSelectList")
+            if sub then return sub end
+            local l=get(o,"guiMixMenuList_ItemList_scrL")
+            if not visible(l) then l=get(property(o,"itemMixListWindow"),"_ScrollListMixItemList") end
+            if visible(l) then
+                local tab=control(mgr,"MixItemFilterTabCursor")
+                local m=scope(6,l,"mix",control(mgr,"MixItemListCursor"),nil,tab)
+                m.tabs={x=185,y=302,w=83,h=82,n=4,keys="lr",index=pageNumber(tab),left=108,right=507}
+                m.footer={x=312,y=866,w=105}
+                return m
+            end
+        elseif k=="GuiChatMenu" then
+            local ui=get(o,"_MainWindowCtrl")
+            local sub=menus(ui,"_MenuListSpeechTarget._scrL_List _MenuListActionSelect._scrL_List")
+            if sub then return sub end
+            if property(ui,"IsFreeTextEdit")==true or property(ui,"IsChatLogOpen")==true then return end
+            local ctrl=get(ui,"_ScrollGridFixedPhraseCtrl")
+            local l=get(ctrl,"_scrL_Grid")
+            local tab=number(property(ui,"TabIndex"))
+            if visible(l) then
+                local m=scope(8,l,"phrase",get(ctrl,"_Cursor"),tab)
+                m.tabs={x=697,y=186,w=277,h=53,n=3,keys="zt",index=tab,left=500,right=1410}
+                m.pageKeys="lr"
+                m.footer={x=960,y=927,w=125}
+                return m
+            end
+        elseif k=="GuiItemBoxEquipChangeWindow" then
+            local sub=menus(o,"_WeaponTypeSelectSubMenu._TopMenuGridList")
+            if sub then sub.k=4;return sub end
+            sub=menus(o,"_SameEquipListGrid")
+            if sub then
+                sub.pager=get(o,"_SameEquipListPageNumDisp")
+                sub.k=visible(get(sub.pager,"_NumDisplayPanel")) and 8 or 9
+                sub.pageKeys="lr"
+            end
+            if sub then return sub end
+            local l=get(o,"_EquipChangeArmorList")
+            if visible(l) and not visible(get(o,"_EquipChangeArmorTabTopPanel")) then
+                return armor(o,l)
+            end
+        end
+    end
+
     local function smithy(s)
         local w=get(s,"_WeaponSubMenu")
         local grid=get(w,"_TopMenuGridList")
@@ -848,6 +1090,12 @@ local menu80=(function()
             m.tree=s
             return m
         end
+        local l=get(s,"_scrL_ArmorList")
+        local ctrl=property(s,"PlayerArmorSeriesListCtrl")
+        if ctrl and visible(l) then
+            local pick=armor(s,l,ctrl)
+            if pick then return pick end
+        end
         local menu=get(s,"_FacilityCommonMenu")
         local entry=menus(s,"_scrL_WeaponList _scrL_ArmorList _scrL_EquipTypeList")
             or list(menu,"_TopSubMenuList",6)
@@ -856,37 +1104,277 @@ local menu80=(function()
         if visible(top) then return screen(3,"smith",top,nil,state) end
     end
 
-    local function current()
-        local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
-        local dialog=gm and call(gm,"get_refGuiCommonDialogWindow")
-        if dialog and call(dialog,"isOpen")==true then return list(dialog,"_DialogList",5) end
-        local c=obj("c") or (gm and call(gm,"get_refGuiCommonSelectWindow"))
-        if c and call(c,"isOpen")~=false then
-            local entry=list(c,"_scrL_ChoiceList",5)
-            if entry or call(c,"isOpen")==true then return entry end
+    local pagers={
+        ["GuiAntique/_scrL_AntiqueList"]="_TopPageNum",
+        ["GuiAntique/_scrL_PhotoList"]="_SubPageNum",
+        ["GuiBowgunCustom/_ScrGWeaponList"]="_WeaponListDisp",
+        ["GuiCustomBuildup/_CustomResult._LeftArmorPanel._ArmorParam_Element_List"]="_NumDiplay",
+        ["GuiCustomBuildup/_CustomResult._LeftArmorPanel._ArmorParam_Slot_List"]="_NumDiplay",
+        ["GuiCustomBuildup/_CustomResult._LeftArmorPanel._ArmorParam_pnl_skillEquip_ScrL"]="_NumDiplay",
+        ["GuiCustomBuildup/_CustomResult._LeftArmorPanel._ArmorParam_pnl_skillEquip_ScrL_Line"]="_NumDiplay",
+        ["GuiCustomBuildup/_CustomResult._RightArmorPanel._ArmorParam_Element_List"]="_NumDiplay",
+        ["GuiCustomBuildup/_CustomResult._RightArmorPanel._ArmorParam_Slot_List"]="_NumDiplay",
+        ["GuiCustomBuildup/_CustomResult._RightArmorPanel._ArmorParam_pnl_skillEquip_ScrL"]="_NumDiplay",
+        ["GuiCustomBuildup/_CustomResult._RightArmorPanel._ArmorParam_pnl_skillEquip_ScrL_Line"]="_NumDiplay",
+        ["GuiCustomShortcutWindow/<_MixWindow>k__BackingField._ScrollListMixItemList"]="MenuListNumDisplay",
+        ["GuiCustomShortcutWindow/_AssignedSetIconScrollList"]="_AssignedSetPageNum",
+        ["GuiCustomShortcutWindow/_TopSelectPaletteScrollList"]="<_PaletteSetNum>k__BackingField",
+        ["GuiDecoChange/_DecoListWindow._ScrLDecoListWindowList"]="_NumDisplayDecoListWindow",
+        ["GuiDecoChange/_ScrGCategorySkillList"]="<_NumDisplayCategorySkillList>k__BackingField",
+        ["GuiDecoChange/_ScrGDecoMiniWindowGrid"]="_NumDisplayDecoMiniWindow",
+        ["GuiDecoChange/_ScrLCategoryList"]="_NumDisplayCategoryList",
+        ["GuiDecoMake/_DecoListWindow._ScrLDecoListWindowList"]="_NumDisplayDecoListWindow",
+        ["GuiDecoMake/_ScrGCategorySkillList"]="_NumDisplayCategorySkillList",
+        ["GuiDecoMake/_ScrLCategoryList"]="_NumDisplayCategoryList",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageArenaRecord._scr_ArenaList"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageArenaRecord._scr_ArenaRecordList"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageHuntingRecord.HuntingRecordList"]="_pnl_NumberPageNumDisp",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo.AttackStatusList"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo.DefenceStatusList"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo.MemorySkillList"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo.OtomoEquipList"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo.OtomoSkillList"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo.SupportActionList"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo._scrLLine"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo._scrLLineSupport"]="_pageNum",
+        ["GuiGuildCard/_GuildCardViewCtrl._pageOtomoInfo._scrLSupport"]="_pageNum",
+        ["GuiHunterMySet/_ScrLMyset"]="_MysetPageNumber",
+        ["GuiHyakuryuItemShop/_BuyWindow._ScrLItemList"]="_NumDisplay",
+        ["GuiHyakuryuProcess/_ScrGWeaponList"]="_WeaponListDisp",
+        ["GuiHyakuryuProcess/_ScrLSkillList"]="_SkillListDisp",
+        ["GuiItemBoxEquipChangeWindow/@equipchange.GuiEquipChangeFsmManager/_GuiEquipConfirmSell._EquipChangeWeaponListGrid"]="_EquipChangeWeaponWindowNumDisp",
+        ["GuiItemBoxEquipChangeWindow/@equipchange.GuiEquipChangeFsmManager/_GuiOverWearChange._OverIconGridList"]="_OverWearBoxNumDisp",
+        ["GuiItemBoxEquipChangeWindow/@equipchange.GuiEquipChangeFsmManager/_GuiOverWearChange._OverWearScrList"]="_OverWearBoxNumDisp",
+        ["GuiItemBoxEquipChangeWindow/_SameEquipListGrid"]="_SameEquipListPageNumDisp",
+        ["GuiItemBoxWindow/_ItemBoxItemListGrid"]="_ItemBoxPageNumDisp",
+        ["GuiItemShop/_BuyWindow._ScrLItemList"]="_NumDisplay",
+        ["GuiItemShopMakaAlchemyMenu/_scrG_TalismanList"]="<MakaAlchemyTalismaLRPageNumDisplay>k__BackingField",
+        ["GuiItemShopMakaAlchemyMenu/_scrL_AlchemyList"]="<MakaAlchemyTopMenuNumDisplay>k__BackingField",
+        ["GuiItemShopMakaAlchemyMenu/_scrL_CategoryMaterialList"]="<MakaAlchemyMaterialLRPageNumDisplay>k__BackingField",
+        ["GuiKitchen/_ScrLMysetList"]="_MysetNumDisplay",
+        ["GuiKitchen_BBQ/_scrL_BonusItem"]="_numDisplay",
+        ["GuiKitchen_BBQ/_scrL_Item"]="_numDisplay",
+        ["GuiMarkMenu/scrL_Hit_Right"]="MenuListNumDisplay",
+        ["GuiMarkMenu/scrL_IconMenu"]="MenuListNumDisplay",
+        ["GuiMarkMenu/scrL_MarkMenu_List"]="MenuListNumDisplay",
+        ["GuiMixMenu/<itemMixListWindow>k__BackingField._ScrollListMixItemList"]="MenuListNumDisplay",
+        ["GuiMixMenu/guiMixMenuList_ItemList_scrL"]="MenuListNumDisplay",
+        ["GuiMysteryLabo/_GUIMysteryLaboTradePointItem._ScrL_ShopItem"]="_NumDiplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLAirouArmsList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLArmorDataList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLAttackList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLBehaviorList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLDefenseList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLDogArmsBookDogToolList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLDogArmsOrderList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLDogArmsToolList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLMemorySlotList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLOtomoSkillList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLOverwearList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLSecretSupportAction"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLSupportActionList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLWeaponLongAttackList"]="_NumDisplay",
+        ["GuiOtomoDetail/<OtomoDetailWindowController>k__BackingField[]._ScrLWeaponShortAttackList"]="_NumDisplay",
+        ["GuiOtomoEquipChange/_ScrGDogToolIconList"]="_NumDisplayDogToolBoxPage",
+        ["GuiOtomoEquipChange/_ScrGEquipWeaponEquipIconList"]="_NumDisplayEquipWeapon",
+        ["GuiOtomoEquipChange/_ScrLOtomoListEquip"]="_NumDisplayOtomoListEquip",
+        ["GuiOtomoOverWearChange/_OtomoOverWearBoxList"]="_OverWearBoxNumDisp",
+        ["GuiOtomoOverWearChange/_OtomoOverWearScrList"]="_OverWearBoxNumDisp",
+        ["GuiOtomoOverWearChange/_ScrOtomoEquipList"]="_OverWearBoxNumDisp",
+        ["GuiOtomoOverWearChange/_ScreOverWearSelectList"]="_OverWearBoxNumDisp",
+        ["GuiOtomoRecon/_MapListScroll"]="_PageDisp",
+        ["GuiOtomoRecon/_ReconSpotListScroll"]="_PageDisp",
+        ["GuiOtomoRecon/_ReconStatusScroll"]="_PageDisp",
+        ["GuiOtomoSmithy/<ViewExchangeScrap>k__BackingField._MaterialListView._ItemList"]="_Number",
+        ["GuiOtomoSmithy/<ViewExchangeScrap>k__BackingField._PlayerItemListView._ItemList"]="_Number",
+        ["GuiOtomoSmithy/<ViewExchangeScrap>k__BackingField._ScrapListView._ItemList"]="_Number",
+        ["GuiOtomoSmithy/_ScrLOtomoSmithyEquipMakeSeriesEquipList"]="_OtomoSmithyOtomoListNumDisplay",
+        ["GuiOtomoSmithy/_ScrLOtomoSmithyEquipMakeSeriesList"]="_OtomoSmithyOtomoListNumDisplay",
+        ["GuiOtomoSmithy/_ScrLOtomoSmithyEquipMakeSingleRecipeList"]="_OtomoSmithyOtomoListNumDisplay",
+        ["GuiOtomoSmithy/_ScrLOtomoSmithyOtomoList"]="_OtomoSmithyOtomoListNumDisplay",
+        ["GuiOtomoSpyUnitMainControll/_ScrOtomoUnitList"]="_NumDisplay",
+        ["GuiOtomoSpyUnitMainControll/_ScrReceiveSpyUnit"]="_NumDisplay",
+        ["GuiOtomoSpyUnitMainControll/_ScrRewardList"]="_NumDisplay",
+        ["GuiOtomoSpyUnitMainControll/_ScrRootInfo"]="_NumDisplay",
+        ["GuiOtomoSpyUnitMainControll/_ScrRootList"]="_NumDisplay",
+        ["GuiOtomoSpyUnitMainControll/_ScrSelectStage"]="_NumDisplay",
+        ["GuiOtomoSpyUnitMainControll/_ScrSelectedRouteList"]="_NumDisplay",
+        ["GuiPointShop/_BuyWindow._ScrLItemList"]="_NumDisplay",
+        ["GuiQuestMapDetailIconSelectList/MapIconSelectMenuList"]="MapIconSelectMenuPageNum",
+        ["GuiRoomService/_scrL_BGMList"]="_BGMListPageNum",
+        ["GuiRoomService/_scrL_ChangeBGMList"]="_BGMListPageNum",
+        ["GuiSTMSideQuestOrderMenu/_scrL_QuestList"]="numDisp",
+        ["GuiServantInfoWindow/_ServantDetailWeaponListScroll"]="_PageDisp",
+        ["GuiServantInfoWindow/_ServantListScroll"]="_PageDisp",
+        ["GuiServantInfoWindow/_ServantWeaponWindowListScroll"]="_PageDisp",
+        ["GuiServantSelect/_ServantDetailWeaponListScroll"]="_PageDisp",
+        ["GuiServantSelect/_ServantListScroll"]="_PageDisp",
+        ["GuiServantSelect/_ServantWeaponWindowListScroll"]="_PageDisp",
+        ["GuiSmithyCategoryWindow/_ScrLCategoryMaterial"]="_PageNumDisplay",
+        ["GuiTradeCenter/_scrL_TradeList"]="_OtomoListPageNumber",
+        ["GuiTradeCenter/_tradePointItemWindow._scrL_ShopItem"]="numDiplay",
+        ["GuiTradeCenter/increaseItemSelectWindow._scrL_ItemList"]="_ItemListPageNumber",
+        ["GuiViewOtomoLearnSkill/_ConditionRowScrl"]="_ConditionNumDisplay",
+        ["GuiViewOtomoLearnSkill/_ForgetRowScrl"]="_SkillNumDisplay",
+        ["GuiViewOtomoLearnSkill/_LearnRowScrl"]="_SkillNumDisplay",
+        ["q/_scrL_QuestList"]="_QuestMenuPageDisp",
+        ["q/_scrL_SubWindow_List"]="_SubWindowNumber",
+    }
+    local arrows={
+        ["GuiActionSliderEditWindow"]={{"","_Tab_L","_Tab_R"}},
+        ["GuiAlbumMenu"]={{"tabLRCursor","_LCursor","_RCursor"}},
+        ["GuiCharamakeAirou"]={{"","_BgChangeL","_BgChangeR"}},
+        ["GuiCharamakeDog"]={{"","_BgChangeL","_BgChangeR"}},
+        ["GuiCharamakePlayer"]={{"","_BgChangeL","_BgChangeR"}},
+        ["GuiChatLog"]={{"_TabLRArrow","_LCursor","_RCursor"}},
+        ["GuiCustomBuildup"]={{"","_CostTabCursor_L","_CostTabCursor_R"}},
+        ["GuiCustomShortcutWindow"]={{"","_LCursor","_RCursor"},{"","_Edit_LCursor","_Edit_RCursor"}},
+        ["GuiDecoConfirmSell"]={{"LRCursor2","_LCursor","_RCursor"}},
+        ["GuiHunterMySet"]={{"","_MysetContentsCursor_L","_MysetContentsCursor_R"}},
+        ["GuiHyakuryuAdaptor"]={{"","_LCursor","_RCursor"}},
+        ["GuiItemBoxEquipChangeWindow"]={{"","_EquipChangeArmorTabLeftCursor","_EquipChangeArmorTabRightCursor"},{"","_EquipChangeArmorTabLeftCursorMR","_EquipChangeArmorTabRightCursorMR"},{"","_EquipChangeArmorTabLeftCursorOrg","_EquipChangeArmorTabRightCursorOrg"}},
+        ["GuiItemShop"]={{"","_BuyMenuIcon_L","_BuyMenuIcon_R"}},
+        ["GuiKitchen"]={{"","_DangoMenuLeftCursor","_DangoMenuRightCursor"}},
+        ["GuiKitchen_BBQ"]={{"_LRCursor","_LCursor","_RCursor"}},
+        ["GuiLobbyHudMapWindow"]={{"","_LCursor","_RCursor"}},
+        ["GuiMarkMenu"]={{"","_LCursor","_RCursor"}},
+        ["GuiMonsterList"]={{"PageCursor","_LCursor","_RCursor"}},
+        ["GuiOtomoHire"]={{"","_OtomoHireTabCursorLeft","_OtomoHireTabCursorRight"}},
+        ["GuiOtomoOverWearChange"]={{"OverWearListLRCursor2","_LCursor","_RCursor"}},
+        ["GuiOtomoSmithy"]={{"","_OtomoSmithyOtomoListTabLeftCursor","_OtomoSmithyOtomoListTabRightCursor"}},
+        ["GuiOtomoSpyUnitMainControll"]={{"LRCursor2","_LCursor","_RCursor"}},
+        ["GuiPointShop"]={{"","_BuyMenuIcon_L","_BuyMenuIcon_R"}},
+        ["GuiQuestCounterOrder"]={{"","_LCursor","_RCursor"}},
+        ["GuiQuestMapDetailIconSelectList"]={{"MapIconSelectMenuTabLR","_LCursor","_RCursor"}},
+        ["GuiSTMSideQuestOrderMenu"]={{"tabLR","_LCursor","_RCursor"}},
+        ["GuiSkillDetail"]={{"_LRBoxCursor","_LCursor","_RCursor"}},
+        ["GuiStartMenu"]={{"","_Tab_L","_Tab_R"}},
+        ["GuiWishList"]={{"_TabLRCursor","_LCursor","_RCursor"},{"_TabLRCursorMarked","_LCursor","_RCursor"}},
+        ["s"]={{"","_TabCursor_L","_TabCursor_R"}},
+    }
+    local function visit(o,path,fn)
+        local first,rest=path:match("^([^%.]+)%.(.+)$")
+        first=first or path
+        local field=first:gsub("%[%]$","")
+        local v=get(o,field)
+        if not v then return end
+        if first==field then
+            if rest then return visit(v,rest,fn) end
+            return fn(v,o)
         end
-        local s=obj("s")
-        if s then
-            local entry=smithy(s)
-            if entry then return entry end
-        end
-        local q=obj("q")
-        if q then
-            local entry=counter(q)
-            if entry then return entry end
-        end
-        for _,a in ipairs(extra) do
-            local o=obj(a[1])
-            if o then
-                if (a[1]=="GuiItemShop" or a[1]=="GuiPointShop") and visible(get(o,"_ItemNumSelectWindowPanel")) then return end
-                local entry=menus(o,a[3])
-                if entry then return entry end
+        local ok,a=pcall(function() return v:get_elements() end)
+        if ok and type(a)=="table" then
+            for i=#a,1,-1 do
+                if rest then visit(a[i],rest,fn) else fn(a[i],o) end
             end
         end
     end
+    local function candidates(a,o)
+        local choices,seen={},{}
+        local function add(l,parent)
+            if not visible(l) then return end
+            local id=addr(l) or l
+            if seen[id] then return end
+            seen[id]=true
+            local cur=get(parent,"_Cursor")
+            local count=tonumber(call(l,"get_ItemCount"))
+            if count and count<=0 then return end
+            if not cur and not call(l,"get_SelectedItem") and not tonumber(call(l,"get_CursorIndex"))
+                and not tonumber(call(l,"get_SelectedIndex")) and not (a.grid and tonumber(call(l,"get_CursorRow"))) then return end
+            local page=property(cur,"pageCursor")
+            local field=pagers[a[1].."/"..a.path] or "_PageNumber"
+            local pager=get(parent,field)
+            local shown=visible(get(pager,"_NumDisplayPanel"))
+            local grid=a.grid
+            local k=grid and ((shown or page and (number(property(page,"pageMax")) or 2)>1) and 8 or 9) or 6
+            local m={l=l,k=k,grid=grid,cur=cur,key=a[1].."/"..a.path.."/"..tostring(addr(l) or 0).."/"..tostring(pageNumber(page) or 0)}
+            if a[1]=="GuiStartMenu" and a.path=="_IconMenuList" then m.pageKeys="lr" end
+            if k==8 or field:find("LRPage") then m.pageKeys="lr" end
+            if a[1]=="GuiChatMenu" and grid then
+                m.name="chat"
+                m.pageKeys="lr";m.k=8
+                m.footer={x=960,y=927,w=125}
+                m.tabs={x=697,y=186,w=277,h=53,n=3,keys="zt",index=number(property(get(o,"_MainWindowCtrl"),"TabIndex")),left=500,right=1410}
+            end
+            m.modal=a.path:find("SubSelect") or a.path:find("TopSubMenu") or a.path:find("SubWindow")
+            m.pager=pager
+            choices[#choices+1]=m
+        end
+        for path in a[3]:gmatch("%S+") do
+            a.grid=path:sub(1,1)=="+"
+            if a.grid then path=path:sub(2) end
+            a.path=path
+            local mgr,field=path:match("^@([^/]+)/(.+)$")
+            if mgr then
+                local owner=manager(mgr)
+                if owner then visit(owner,field,add) end
+            else visit(o,path,add) end
+            if #choices>0 and choices[1].modal then break end
+        end
+        if choices[1] then
+            choices[1].choices=choices
+            return choices[1]
+        end
+    end
+    local function resolve(a,o)
+        local k=a[1]
+        if k=="GuiChatMenu" then
+            local ui=get(o,"_MainWindowCtrl")
+            if property(ui,"IsFreeTextEdit")==true or property(ui,"IsChatLogOpen")==true then return nil,true end
+        end
+        if visible(get(o,"_ItemNumSelectWindowPanel")) or visible(get(o,"guiMultiMixWindow_pnl")) then return nil,true end
+        if k=="s" then
+            local sub=menus(o,"_SubSelectWindow._ScrLSubSelectList _scr_SubArmorCreateSubMenuList _scrG_SameEquipList")
+            if sub then return sub end
+            local entry=smithy(o)
+            if entry then return entry end
+        elseif k=="q" then
+            local entry=counter(o)
+            if entry then return entry end
+        else
+            local entry=profile(k,o)
+            if entry then return entry end
+        end
+        return candidates(a,o)
+    end
+    local function current()
+        local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
+        local dialog=obj("GuiCommonDialogWindow") or (gm and call(gm,"get_refGuiCommonDialogWindow"))
+        if dialog and call(dialog,"isOpen")==true then return list(dialog,"_DialogList",5) end
+        local c=obj("c") or (gm and call(gm,"get_refGuiCommonSelectWindow"))
+        if c and call(c,"isOpen")~=false then
+            local entry=menus(c,"_scrL_ChoiceList _ScrollListCtrl._scrL_List")
+            if entry then entry.k=5;return entry end
+            if call(c,"isOpen")==true then return end
+        end
+        local open={}
+        for _,a in ipairs(extra) do
+            local k=a[1]
+            if k~="c" and k~="GuiCommonDialogWindow" and (live[k] or discovered[k]) then
+                local o=obj(k)
+                if o and call(o,"get_pauseSelfUpdate")~=true then
+                    open[#open+1]={a=a,o=o,at=opened[k] or 0}
+                end
+            end
+        end
+        table.sort(open,function(a,b)
+            if a.a[5]~=b.a[5] then return a.a[5]>b.a[5] end
+            if a.at~=b.at then return a.at>b.at end
+            return a.a[1]<b.a[1]
+        end)
+        for _,w in ipairs(open) do
+            local ok,m,blocked=pcall(resolve,w.a,w.o)
+            if ok and m and not m.modal and not m.tabs then
+                m.arrows=arrows[w.a[1]]
+                m.window=w.o
+            end
+            if ok and (m or blocked) then return m end
+        end
+    end
+
     -- Irregular menus use their measured controls.
     local function hit(m,x,y)
-        local items={}
+        local items=m.slots or {}
         local a=call(m.l,"get_Items")
         if a then
             local ok,t=pcall(function() return a:get_elements() end)
@@ -909,7 +1397,7 @@ local menu80=(function()
                 pcall(bounds,item,0,b)
                 local w,h=b[3]-b[1],b[4]-b[2]
                 local dx,dy,rx,ry
-                if b.pictures and w>=24 and w<=1400 and h>=14 and h<=190 then
+                if b.pictures and w>=24 and w<=1400 and h>=14 and h<=(m.slots and 340 or 190) then
                     dx,dy=x-(b[1]+b[3])/2,y-(b[2]+b[4])/2
                     rx,ry=w/2+6,math.max(23,h/2+4)
                 end
@@ -934,20 +1422,7 @@ local menu80=(function()
         serial=serial+1
         fs.write("menu81key.txt",table.concat({epoch,ticket,serial,path.."!"}," "))
     end
-    local function focus(m,t)
-        local selected=t.slots[addr(call(m.l,"get_SelectedItem"))]
-        if selected then return selected end
-        local i=tonumber(call(m.l,"get_CursorIndex"))
-
-        return t.byIndex[i]
-    end
-    local function directions(dx,dy,verticalFirst)
-        local h=string.rep(dx>0 and "R" or "L",math.abs(dx))
-        local v=string.rep(dy>0 and "D" or "U",math.abs(dy))
-        return verticalFirst and v..h or h..v
-    end
-    -- Sort by rendered rows, so a horizontal menu, a list and a grid share the same routing.
-    local function route(t,f)
+    local function arrange(t)
         local items,rows={},{}
         for _,v in pairs(t.slots) do items[#items+1]=v end
         table.sort(items,function(a,b) return a.y<b.y end)
@@ -961,6 +1436,34 @@ local menu80=(function()
             table.sort(row,function(a,b) return a.x<b.x end)
             for i,v in ipairs(row) do v.c=i end
         end
+        return rows
+    end
+    local function focus(m,t)
+        if m.slots then return t.byIndex[get(m.owner,"_CurrentSlotNo")] end
+        local selected=t.slots[addr(call(m.l,"get_SelectedItem"))]
+        if selected then return selected end
+        local i=tonumber(call(m.l,"get_CursorIndex")) or tonumber(call(m.l,"get_SelectedIndex"))
+        if m.grid and not t.byIndex[i] then
+            local r,c=call(m.l,"get_CursorRow"),call(m.l,"get_CursorColumn")
+            if not r or not c then
+                local v=property(m.cur,"index")
+                if v and type(v)~="number" then r,c=v.y,v.x end
+            end
+            if r and c then
+                local row=arrange(t)[r+1]
+                if row then return row[c+1] end
+            end
+        end
+        return t.byIndex[i] or t.byIndex[number(property(m.cur,"cursorIndex"))] or t.byIndex[number(property(m.cur,"index"))]
+    end
+    local function directions(dx,dy,verticalFirst)
+        local h=string.rep(dx>0 and "R" or "L",math.abs(dx))
+        local v=string.rep(dy>0 and "D" or "U",math.abs(dy))
+        return verticalFirst and v..h or h..v
+    end
+    -- Sort by rendered rows, so a horizontal menu, a list and a grid share the same routing.
+    local function route(t,f)
+        local rows=arrange(t)
         local dest=t.slots[t.id]
         local dx,dy=dest.c-f.c,dest.r-f.r
         return directions(dx,dy,dest.c>#rows[f.r])
@@ -991,6 +1494,12 @@ local menu80=(function()
     end
     local function position(m)
         if m.tree then return treeFocus(m) end
+        if m.col then
+            local r=number(property(m.cur,"cursorIndex")) or tonumber(call(m.l,"get_CursorIndex"))
+            local c=pageNumber(m.col)
+            if r and c and c>=0 and c<m.g.cols then return valid(m,r*m.g.cols+c) end
+            return
+        end
         if m.cur then
             local v=property(m.cur,"index")
             if m.g.cols==1 then
@@ -1020,6 +1529,7 @@ local menu80=(function()
             or valid(m,call(m.l,"get_SelectedIndex"))
     end
     local function targetId(m,i)
+        if m.col then return i+(number(property(m.cur,"scrollIndex")) or 0)*m.g.cols end
         if m.tree then
             local lo=get(m.tree,"EquipTreeViewIndexRangeMin")
             return (i%m.g.cols+(lo and lo.x or 0)).."/"..(math.floor(i/m.g.cols)+(lo and lo.y or 0))
@@ -1031,15 +1541,20 @@ local menu80=(function()
     end
     local function target(m,x,y)
         if not m.g then
-            local t=hit(m,x,y)
-            if t then return tostring(t.id).."/"..t.index,t end
+            for _,opt in ipairs(m.choices or {m}) do
+                local t=hit(opt,x,y)
+                if t then
+                    t.source=opt
+                    return opt.key.."/"..tostring(t.id).."/"..t.index,t
+                end
+            end
             return
         end
         local i=valid(m,cell(m.g,x,y))
         if not i then return end
         -- Only trust physical controls for disabled flags when the list drives focus.
         -- The FSM may recycle the same decoration for different entries.
-        if not m.cur and not m.tree then
+        if not m.tree and (not m.cur or m.name=="start") then
             local a=call(m.l,"get_Items")
             if a then
                 local ok,items=pcall(function() return a:get_elements() end)
@@ -1053,18 +1568,28 @@ local menu80=(function()
         return targetId(m,i),{cell=i}
     end
     local function locate(m,p)
+        if p.tab then
+            local t=m.tabs
+            if not t or not t.index then return end
+            local dx=p.tab-t.index
+            return string.rep(dx>0 and t.keys:sub(2) or t.keys:sub(1,1),math.abs(dx)),t.index
+        end
         local t=p.t
         if m.g then
-            if targetId(m,t.cell)~=p.id then return end
+            if not m.col and targetId(m,t.cell)~=p.id then return end
             local f=position(m)
             if not f then return end
             local cols=m.g.cols
+            if m.col then
+                f=targetId(m,f)
+                return directions(p.id%cols-f%cols,math.floor(p.id/cols)-math.floor(f/cols)),f
+            end
             local dx=t.cell%cols-f%cols
             local dy=math.floor(t.cell/cols)-math.floor(f/cols)
             return directions(dx,dy),f
         end
         if not visible(t.item) or disabled(t.item) or (call(t.item,"get_ListIndex") or t.index)~=t.index then return end
-        local f=focus(m,t)
+        local f=focus(t.source or m,t)
         if not f then return end
         if f.id==t.id then return "",f.id end
         local path=route(t,f)
@@ -1115,22 +1640,101 @@ local menu80=(function()
         if #path>0 and #path<p.length then pulse(p,path,pos) end
     end
     local drag
+    local function turn(ticket,keys,dir)
+        if dir~=0 then send(ticket,keys:sub(dir>0 and 2 or 1,dir>0 and 2 or 1)) end
+    end
     local function pageTurn(m,ticket,dir)
-        if m.k~=1 then return end
+        if m.quantity then return end
         local total=number(property(m.cur,"totalItemMax"))
         local size=number(property(m.cur,"listItemMax"))
-        if total and size and size>0 and total>0 and total<=size then return end
-        -- D-pad, not the shoulder keys used by the quest detail view.
-        send(ticket,dir>0 and "R" or "L")
+        if m.k==1 and total and size and size>0 and total>0 and total<=size then return end
+        turn(ticket,m.pageKeys or "LR",dir)
     end
-    local function gesture(m,ticket,axis,n)
+    local function onArrow(panel,x,y)
+        if not visible(panel) then return false end
+        local pt=call(panel,"get_GlobalPosition")
+        return pt and math.abs(pt.x-x)<=34 and math.abs(pt.y-y)<=33
+    end
+    local function navigation(m,p,prev)
+        local x,y=p.x,p.y
+        local t=m.tabs
+        if t and math.abs(y-t.y)<=t.h/2 then
+            if math.abs(x-t.left)<36 or math.abs(x-t.right)<36 then
+                turn(p.ticket,t.keys,x-(t.left+t.right)/2)
+                return true
+            end
+            local i=math.floor((x-t.x)/t.w+0.5)
+            if i>=0 and i<t.n then
+                if t.index and i~=t.index then
+                    p.tab=i;p.name=m.name
+                    local path,pos=locate(m,p)
+                    if path and #path>0 and #path<t.n then pulse(p,path,pos) end
+                end
+                return true
+            end
+        end
+        if m.detail and math.abs(y-194)<35 and x>=1540 and x<1880 then
+            turn(p.ticket,"zt",x-1708)
+            return true
+        end
+        if m.name=="material" and math.abs(x-681)<106 and math.abs(y-745)<36 then
+            if not m.quantity and call(m.owner,"isEnableDecideButton")~=false then
+                if prev and prev.id=="finish" and p.ticket==prev.ticket+1 then
+                    send(p.ticket,"m")
+                else armed={ticket=p.ticket,id="finish"} end
+            end
+            return true
+        end
+        if m.quantity then return true end
+        if m.arrows then
+            for _,pair in ipairs(m.arrows) do
+                local root=pair[1]=="" and m.window or get(m.window,pair[1])
+                for side=2,3 do
+                    if onArrow(get(get(root,pair[side]),"_pnl_Tab"),x,y) then
+                        turn(p.ticket,"lr",side==2 and -1 or 1)
+                        return true
+                    end
+                end
+            end
+        end
+        local foot=m.footer
+        if m.k==1 then foot={x=454,y=869,w=110} end
+        if not foot and m.pager then
+            for i,dir in ipairs({"Left","Right"}) do
+                local arrow=get(m.pager,"_OnlyArrow"..dir.."Panel")
+                if not visible(arrow) then arrow=get(get(m.pager,"_Arrow"..dir),"_pnl_Tab") end
+                if onArrow(arrow,x,y) then
+                    pageTurn(m,p.ticket,i==1 and -1 or 1)
+                    return true
+                end
+            end
+            local panel=get(m.pager,"_NumDisplayPanel")
+            local pos=call(panel,"get_GlobalPosition")
+            if pos and visible(panel) then foot={x=pos.x,y=pos.y,w=112} end
+        end
+        if foot and math.abs(y-foot.y)<=33 and math.abs(x-foot.x)<=foot.w then
+            if math.abs(x-foot.x)>=12 then pageTurn(m,p.ticket,x-foot.x) end
+            return true
+        end
+    end
+
+    local function gesture(m,ticket,axis,n,x,y)
         armed=nil;moving=nil
+        if not m.tree and m.k~=1 and x and y then
+            local t=m.tabs
+            if axis=="P" and t and math.abs(t.y-y)<=t.h/2 and x>=t.left-30 and x<=t.right+30 then
+                turn(ticket,t.keys,n)
+                return
+            end
+            if axis=="P" and m.detail and x>=1510 then turn(ticket,"zt",n);return end
+            if m.g and not cell(m.g,x,y) and not (m.footer and math.abs(y-m.footer.y)<34 and math.abs(x-m.footer.x)<m.footer.w) then return end
+        end
         if axis=="P" then
             drag=nil
             if math.abs(n)==1 then pageTurn(m,ticket,n) end
             return
         end
-        if not m.tree or math.abs(n)>12 then return end
+        if math.abs(n)>12 then return end
         if not drag or ticket~=drag.ticket then
             drag={ticket=ticket,axis=axis,goal=0,issued=0}
         end
@@ -1139,7 +1743,7 @@ local menu80=(function()
     end
     local function scrollTree(m)
         local d=drag
-        if not d or not m.tree then return end
+        if not d then return end
         if d.msg then
             if frame-d.sent>30 then drag=nil;return end
             if fs.read("menu82done.txt")~=d.msg then return end
@@ -1148,8 +1752,16 @@ local menu80=(function()
         if d.issued==d.goal then return end
         local backwards=d.issued>d.goal
         local vertical=d.axis=="V"
-        local i=position(m)
+        local i=m.g and position(m)
         local lo=get(m.tree,"EquipTreeViewIndexRangeMin")
+        if i and m.col then
+            local at=vertical and math.floor(targetId(m,i)/m.g.cols) or i%m.g.cols
+            local count=vertical and number(property(m.cur,"itemMax")) or (not vertical and m.g.cols)
+            if backwards and at<=0 or not backwards and count and count>0 and at>=count-1 then
+                d.issued=d.goal
+                return
+            end
+        end
         if i and lo then
             local at=vertical and (lo.y+math.floor(i/m.g.cols)) or (lo.x+i%m.g.cols)
             local count=get(m.tree,vertical and "_EquipTreeItemMaxY" or "_EquipTreeItemMaxX")
@@ -1167,9 +1779,9 @@ local menu80=(function()
     end
 
     local function handle(m,raw)
-        local seq,gen,axis,n=raw:match("^(%d+) (%d+) ([PHV]) (%-?%d+)$")
+        local seq,gen,axis,n,startX,startY=raw:match("^(%d+) (%d+) ([PHV]) (%-?%d+) ?(%d*) ?(%d*)$")
         if seq then
-            if tonumber(gen)==epoch and frame>=lock then gesture(m,tonumber(seq),axis,tonumber(n)) end
+            if tonumber(gen)==epoch and frame>=lock then gesture(m,tonumber(seq),axis,tonumber(n),tonumber(startX),tonumber(startY)) end
             return
         end
         local ticket,g,x,y=raw:match("^(%d+) (%d+) (%d+) (%d+)$")
@@ -1179,10 +1791,7 @@ local menu80=(function()
         armed=nil;moving=nil
         if frame<lock then return end
         local p={ticket=tonumber(ticket),x=tonumber(x),y=tonumber(y)}
-        if m.k==1 and p.y>=836 and p.y<=902 and math.abs(p.x-454)<=110 then
-            if math.abs(p.x-454)>=12 then pageTurn(m,p.ticket,p.x-454) end
-            return
-        end
+        if navigation(m,p,prev) then return end
         p.id,p.t=target(m,p.x,p.y)
         if p.id==nil then return end
         local path,pos=locate(m,p)
@@ -1198,12 +1807,16 @@ local menu80=(function()
     end
 
     return function()
-        if frame%6==2 then pcall(findMenus) end
+        if frame%36==2 then pcall(findMenus) end
         if frame%3~=0 and key=="" then return end
         local ok,m=pcall(current)
         if not ok then m=nil end
         local new=m and m.key or ""
-        if new~=key then key=new;epoch=epoch+1;armed=nil;moving=nil;drag=nil;lock=0 end
+        if new~=key then
+            if moving and moving.tab and m and m.tabs and m.name and moving.name==m.name then
+                key=new;armed=nil
+            else key=new;epoch=epoch+1;armed=nil;moving=nil;drag=nil;lock=0 end
+        end
         local state=m and (epoch.." "..m.k) or "0 0"
         if state~=output or (m and frame%30==0) then fs.write("menu80.txt",state);output=state end
         if not m then return end
