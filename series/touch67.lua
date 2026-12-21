@@ -657,8 +657,203 @@ local function syncBlade()
     end
 end
 
+-- V8: live menu controllers, in 1080p UI coordinates. A tap is valid for one menu generation only.
+local menu80=(function()
+    local names={
+        q="snow.gui.fsm.questcounter.GuiQuestCounterMenu",
+        s="snow.gui.fsm.smithy.GuiSmithy",
+        c="snow.gui.GuiCommonSelectWindow"}
+    local live,discovered={},{}
+    local function remember(k,obj)
+        if obj then live[k]={o=obj,at=frame} end
+    end
+    local function installMenu(k,method)
+        local t=sdk.find_type_definition(names[k])
+        sdk.hook(t:get_method(method),function(a)
+            local ok,o=pcall(sdk.to_managed_object,a[2])
+            if ok then remember(k,o) end
+        end,function(r) return r end)
+    end
+    for k in pairs(names) do pcall(installMenu,k,k=="c" and "updateInput" or "lateUpdate") end
+    local function findMenus()
+        discovered={}
+        local sm=sdk.get_native_singleton("via.SceneManager")
+        local scene=sdk.call_native_func(sm,sdk.find_type_definition("via.SceneManager"),"get_CurrentScene")
+        for k,n in pairs(names) do
+            pcall(function()
+                local comps=scene:call("findComponents(System.Type)",sdk.typeof(n))
+                for _,o in ipairs(comps:get_elements()) do
+                    if call(o,"isOpen")==true then discovered[k]=o; break end
+                end
+            end)
+        end
+    end
+    local function obj(k)
+        local a=live[k]
+        local o=a and frame-a.at<5 and a.o or discovered[k]
+        if o and call(o,"isOpen")~=false then return o end
+    end
+    local function get(o,n)
+        if not o then return end
+        local ok,v=pcall(function() return o:get_field(n) end)
+        if ok then return v end
+    end
+    local function visible(o)
+        if not o then return false end
+        local a=call(o,"get_ActualVisible")
+        if a==nil then a=call(o,"get_Visible") end
+        return a==true or a==1
+    end
+    local function addr(o) return o and call(o,"get_address") end
+    local function list(o,n,k)
+        local l=get(o,n)
+        if not visible(l) then return end
+        local focus=call(l,"get_SelectedItem")
+        local count=call(l,"get_ItemCount")
+        if type(count)=="number" and count<=0 then return end
+        if not focus and not tonumber(call(l,"get_CursorIndex")) then return end
+        return {l=l,k=k,key=k..":"..tostring(addr(l))..":"..tostring(call(l,"get_ScrollIndex") or 0)
+            ..":"..tostring(type(count)=="number" and count or 0)}
+    end
+    local function current()
+        local gm=sdk.get_managed_singleton("snow.gui.GuiManager")
+        local dialog=gm and call(gm,"get_refGuiCommonDialogWindow")
+        if dialog and call(dialog,"isOpen")==true then
+            -- Never pass a tap through a dialog, even if it has no selectable list.
+            return list(dialog,"_DialogList",5)
+        end
+        local c=obj("c") or (gm and call(gm,"get_refGuiCommonSelectWindow"))
+        if c and call(c,"isOpen")~=false then
+            local entry=list(c,"_scrL_ChoiceList",5)
+            if entry or call(c,"isOpen")==true then return entry end
+        end
+        local s=obj("s")
+        if s then
+            local w=get(s,"_WeaponSubMenu")
+            local grid=list(w,"_TopMenuGridList",4)
+            if grid then return grid end
+            if visible(get(s,"_pnl_EquipTree")) then return end
+            local m=get(s,"_FacilityCommonMenu")
+            local entry=list(m,"_TopSubMenuList",6) or list(m,"_TopMenuList",3)
+            if entry then return entry end
+        end
+        local q=obj("q")
+        if q then
+            return list(q,"_scrL_SubWindow_List",6) or list(q,"_scrL_QuestList",1)
+                or list(q,"_scrL_QuestTypeList2",2) or list(q,"_scrL_QuestTypeList",2)
+        end
+    end
+    -- Reference boxes for the standard counter and smithy, only used when the item has no measurable art.
+    local boxes={{40,870,296,72,8},{42,500,214,65,9},{52,432,203,64,10},{480,1252,203,64,14}}
+    local function hit(m,x,y)
+        local items={}
+        local a=call(m.l,"get_Items")
+        if a then
+            local ok,t=pcall(function() return a:get_elements() end)
+            if ok and type(t)=="table" then items=t end
+        end
+        if #items==0 then
+            local node=call(m.l,"get_Child")
+            for i=1,48 do
+                if not node then break end
+                if call(node,"get_ListIndex")~=nil then items[#items+1]=node end
+                node=call(node,"get_Next")
+            end
+        end
+        local best,score
+        for i=1,math.min(48,#items) do
+            local item=items[i]
+            if visible(item) then
+                local idx=tonumber(call(item,"get_ListIndex")) or i-1
+                local b={1e8,1e8,-1e8,-1e8}
+                pcall(bounds,item,0,b)
+                local w,h=b[3]-b[1],b[4]-b[2]
+                local dx,dy,rx,ry
+                if b.pictures and w>=55 and w<=1400 and h>=14 and h<=140 then
+                    dx,dy=x-(b[1]+b[3])/2,y-(b[2]+b[4])/2
+                    rx,ry=w/2+6,math.max(23,h/2+4)
+                else
+                    local p=boxes[m.k]
+                    if p and i<=p[5] then
+                        local columns=m.k==4 and 2 or 1
+                        rx,ry=(p[2]-p[1])/(2*columns),p[4]/2-2
+                        dx=x-p[1]-rx*(1+2*((i-1)%columns))
+                        dy=y-p[3]-p[4]*math.floor((i-1)/columns)
+                    end
+                end
+                if dx and math.abs(dx)<=rx and math.abs(dy)<=ry then
+                    local d=(dx/rx)^2+(dy/ry)^2
+                    if not score or d<score then
+                        best={item=item,id=addr(item),index=idx,slot=i-1};score=d
+                    end
+                end
+            end
+        end
+        if best and best.id and call(best.item,"get_Enabled")~=false and call(best.item,"get_CanSelect")~=false then return best end
+    end
+    local key,epoch,last,armed,pending,output,lock="",0,"",nil,nil,"",0
+    local function selected(m,t)
+        local item=call(m.l,"get_SelectedItem")
+        return item and addr(item)==t.id and call(item,"get_ListIndex")==t.index
+    end
+    local function handle(m,raw)
+        local ticket,g,x,y=raw:match("^(%d+) (%d+) (%d+) (%d+)$")
+        if not ticket or tonumber(g)~=epoch or frame<lock then return end
+        pending=nil
+        local t=hit(m,tonumber(x),tonumber(y))
+        if not t then armed=nil;pending=nil;return end
+        local again=armed and armed.id==t.id and armed.index==t.index and selected(m,t)
+        armed=nil
+        if not selected(m,t) then
+            local ok=pcall(function() m.l:call("selectItem",t.item) end)
+            if not ok and t.index>=0 and t.index<(tonumber(call(m.l,"get_ItemCount")) or 0) then
+                call(m.l,"setSelectedIndex",t.index,true)
+            end
+        end
+        pending={t=t,at=frame,confirm=again or m.k==2 or m.k==3 or m.k==4}
+    end
+    local function verify(m)
+        if not pending then return end
+        local t,age=pending.t,frame-pending.at
+        if age<1 then return end
+        if age>10 or not visible(t.item) or call(t.item,"get_ListIndex")~=t.index then pending=nil;return end
+        if not selected(m,t) then
+            if age>=2 and not pending.retried then
+                pending.retried=true
+                local count=tonumber(call(m.l,"get_ItemCount"))
+                if count and t.index>=0 and t.index<count then call(m.l,"setCursorIndex",t.index,true) end
+            end
+            return
+        end
+        if pending.confirm and call(t.item,"get_CanSelect")~=false and call(t.item,"get_CanDecide")==true and call(t.item,"get_Enabled")~=false then
+            lock=frame+6
+            pending=nil
+            call(t.item,"decide")
+        else
+            armed=t;pending=nil
+        end
+    end
+    return function()
+        if frame%36==2 then pcall(findMenus) end
+        if frame%3~=0 and key=="" then return end
+        local ok,m=pcall(current)
+        if not ok then m=nil end
+        local new=m and m.key or ""
+        if new~=key then
+            key=new;epoch=epoch+1;armed=nil;pending=nil
+        end
+        local state=m and (epoch.." "..m.k) or "0 0"
+        if state~=output or (m and frame%30==0) then fs.write("menu80.txt",state);output=state end
+        if not m then return end
+        local raw=fs.read("menu80tap.txt")
+        if raw and raw~=last then last=raw;handle(m,raw) end
+        verify(m)
+    end
+end)()
+
 re.on_pre_application_entry("BeginRendering",function()
     frame=frame+1
+    pcall(menu80)
     if frame%2==1 then pcall(syncBlade) end
     if frame%8==1 then pcall(readGeometry) end
     if frame%4==0 then pcall(mapTap) end

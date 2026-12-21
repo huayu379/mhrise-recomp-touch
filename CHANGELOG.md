@@ -2,6 +2,7 @@
 
 各版安装包、更新说明和 SHA-256 见对应发布页。建议安装最新版。
 
+- [v8.0 · 菜单点选](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v8.0)　新增菜单点选开关，支持任务柜台、加工店、武器分类和通用选项。
 - [v7.3 · 村庄与战斗布局](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v7.3)　村庄恢复常规按键，狩猎和训练场继续使用盾斧形态识别。
 - [v7.2 · 盾斧招式识别](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v7.2)　结合训练场招式信息和动作标签识别连段，增加识别状态提示。
 - [v7.1 · 盾斧动作提示](https://github.com/huayu379/mhrise-recomp-touch/releases/tag/v7.1)　区分收刀、剑和斧形态，结合动作和输入提示下一招。
