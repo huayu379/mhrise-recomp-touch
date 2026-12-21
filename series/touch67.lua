@@ -1371,28 +1371,66 @@ local menu80=(function()
                          local kind=number(property(w,"WindowType"))
                          if kind==nil or kind==0 or kind==1 then return 0 end
                      end}
+        -- Dialog mode only. Hunter notes and the manual use different panels.
+        local function tutorial(w,m)
+            if number(property(w,"Type"))~=1 then return end
+            local panel=get(w,"_PanelWindowCtrl")
+            local window=get(panel,"_Pnl_Window")
+            local state=number(get(w,"_DialogState"))
+            local page=number(property(w,"CurrentPageNo")) or number(get(w,"_PageNo"))
+            m.key=m.key..":"..tostring(property(w,"OpenDataIndex"))..":"..tostring(page)..":"..tostring(state)
+            if (state and state~=1) or (window and not visible(window)) then return m end
+            m.actions={}
+            local keys=get(panel,"_Text_Keyassign")
+            if not keys or visible(keys) then
+                m.actions.B=true
+                m.actions.A=true
+            end
+            local bar=get(panel,"_Pnl_Number")
+            if bar and not visible(bar) then return m end
+            local display=get(panel,"_NumberDisplay")
+            local function displayed(field)
+                local text=get(display,field)
+                local value=call(text,"get_Message") or call(text,"get_Text")
+                if type(value)=="string" then return tonumber(value:match("^%s*(%d+)%s*$")) end
+            end
+            local current=displayed("_SelectNumText")
+            local total=displayed("_NumMaxText") or number(get(w,"_PageCount")) or number(property(w,"PageMax"))
+            if total and total<=1 then return m end
+            -- Display text is one-based. Leave ambiguous internal indices to the game.
+            m.actions.L=(current or page or 1)>0 and current~=1
+            m.actions.R=not total or (current or page or 0)<total
+            return m
+        end
+        local pages={resolve=tutorial,buttons={
+            {"L",895,758,42,34},{"R",1022,758,42,34},
+            {"A",1410,758,59,34},{"B",1525,758,54,34}
+        }}
         local registry={
             {name="GuiCommonInfoWindow",layout=close},
             {name="GuiMakaTicketUsageYNWindow",layout=binary},
-            {name="GuiCommonYNInfoWindow",layout=binary,probe="isOpenYNInfo"}
+            {name="GuiCommonYNInfoWindow",layout=binary,probe="isOpenYNInfo"},
+            {name="GuiCommonTutorialWindow",layout=pages,probe="get_IsOpened",onWindow=true}
         }
         for _,spec in ipairs(registry) do
             spec.ref="ref"..spec.name
             spec.generation=0
-            pcall(function()
+            -- A registered list controller already owns the doOpen hook.
+            if not names[spec.name] then pcall(function()
                 local t=sdk.find_type_definition("snow.gui."..spec.name)
                 sdk.hook(t:get_method("doOpen"),function()
                     spec.generation=spec.generation+1
                 end,function(r) return r end)
-            end)
+            end) end
         end
         local function resolve(gm)
             for _,spec in ipairs(registry) do
-                local w=property(gm,spec.ref)
-                if (w and call(w,"isOpen")==true) or (spec.probe and call(gm,spec.probe)==true) then
+                local w=property(gm,spec.ref) or (names[spec.name] and obj(spec.name))
+                if (w and call(w,"isOpen")==true) or (spec.probe and call(spec.onWindow and w or gm,spec.probe)==true) then
                     local layout=spec.layout
                     local m={k=11,dialog=layout,buttons={},
-                        key=spec.name..":"..spec.generation..":"..tostring(addr(w))}
+                        key=spec.name..":"..(opened[spec.name] or spec.generation)..":"..tostring(addr(w))}
+                    if layout.resolve then return layout.resolve(w,m) end
                     local panel=get(w,layout.panel)
                     if panel and not visible(panel) then return m end
                     for i,field in ipairs(layout.fields) do
@@ -1971,6 +2009,15 @@ local menu80=(function()
         armed=nil;moving=nil
         if frame<lock then return end
         local p={ticket=tonumber(ticket),x=tonumber(x),y=tonumber(y)}
+        if m.dialog and m.dialog.buttons then
+            for _,b in ipairs(m.dialog.buttons) do
+                if m.actions and m.actions[b[1]] and math.abs(p.x-b[2])<=b[4] and math.abs(p.y-b[3])<=b[5] then
+                    commit(p.ticket,b[1])
+                    break
+                end
+            end
+            return
+        end
         if not m.dialog and navigation(m,p,prev) then return end
         p.id,p.t=target(m,p.x,p.y)
         if p.id==nil then return end
